@@ -155,14 +155,14 @@ def test_aer_api_serves_populated_duckdb_with_live_aqr_holdings_and_sync_csrf(tm
     denied = client.post("/api/v1/actions/aer-sync", json={}, headers={"origin": "http://127.0.0.1:8812"})
     assert denied.status_code == 403
 
-    # Valid origin + session token runs single-writer subprocess
-    seen_cmd: list[list[str]] = []
+    # Valid origin + session token runs the in-process sync
+    seen: list[dict] = []
 
-    def fake_run(cmd, **kwargs):
-        seen_cmd.append(list(cmd))
-        return SimpleNamespace(returncode=0, stdout=f"AER sync complete -> db={db_file} quotes=298 news=25 events=37\n", stderr="")
+    def fake_sync(**kwargs):
+        seen.append(kwargs)
+        return {"quotes": 298, "news": 25, "events": 37, "failed_sources": []}
 
-    monkeypatch.setattr(aer_view.subprocess, "run", fake_run)
+    monkeypatch.setattr("egxlab.market.live_feed.sync.sync_all", fake_sync)
     ok_sync = client.post(
         "/api/v1/actions/aer-sync",
         json={"quotes_only": True},
@@ -172,4 +172,4 @@ def test_aer_api_serves_populated_duckdb_with_live_aqr_holdings_and_sync_csrf(tm
     sdata = ok_sync.json()["data"]
     assert sdata["ok"] is True
     assert sdata["quotes"] == 298
-    assert "--quotes-only" in seen_cmd[0]
+    assert seen[0]["quotes_only"] is True and seen[0]["db_path"] == db_file

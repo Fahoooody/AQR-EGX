@@ -11,6 +11,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import time
 from types import SimpleNamespace
 from typing import Any, Literal
@@ -200,6 +201,12 @@ def _build_client(client: Any | None = None) -> Any | None:
     return _HttpxInteractionsClient(api_key)
 
 
+def _without_figures(text: str) -> str:
+    """Model text is stored as commentary only: any sentence with a digit in it is dropped, whatever the prompt asked for."""
+    kept = [s for s in re.split(r"(?<=[.!?؟])\s+", text.strip()) if s and not re.search(r"\d", s)]
+    return " ".join(kept)[:600] or "No qualitative summary (the model's text contained figures)."
+
+
 def _normalize_ticker(raw: str | None, known_tickers: set[str]) -> str | None:
     if not raw:
         return None
@@ -316,6 +323,7 @@ def classify_news_batch(
             continue
         for item in parsed.items:
             item.canonical_ticker = _normalize_ticker(item.canonical_ticker, known_tickers)
+            item.takeaway = _without_figures(item.takeaway)
             out[item.article_hash] = item
 
     return out
@@ -376,6 +384,8 @@ def summarize_disclosure_pdf(
         log.warning("Hydrogen PDF disclosure schema parse failed: %s", exc)
         return None
     summary.canonical_ticker = _normalize_ticker(summary.canonical_ticker, known_tickers)
+    if summary.qualitative_notes:
+        summary.qualitative_notes = _without_figures(summary.qualitative_notes)
     return summary
 
 

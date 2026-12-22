@@ -39,6 +39,7 @@ from egxlab.api.service import NotFound, ReadService
 from egxlab.config import ROOT
 from egxlab.lakehouse import Lakehouse, SCHEMAS, SCHEMA_VERSION
 from egxlab.research.alpha_replay import resolve_fee_fn, run_causal_alpha_replay
+from egxlab.lakehouse.pit import NoFundamentals
 from egxlab.research.shariah import screen_lake
 
 DEFAULT_HOME = "C:/Users/mofah/Documents/ChatGPT/AQR/outputs/lakehouse_v2"
@@ -58,6 +59,10 @@ ARROW = "application/vnd.apache.arrow.stream"
 
 class Unavailable(Exception):
     """No lakehouse at the configured home (served as 503)."""
+
+
+class ShariahUnavailable(Unavailable):
+    """The filings-based Shariah check failed; a "Shariah only" list is refused rather than filled from the weaker proxy."""
 
 
 def home(*, mode: str = "real", home_dir: Path | None = None) -> Path:
@@ -856,6 +861,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
                 sec_hint_map[isin] = str(tv_s)
 
         pit_shariah_map: dict[str, str] = {}
+        shariah_alert: list[str] = []
         try:
             sh_df = screen_lake(con, eff_kt, sectors=sec_hint_map or None)
             if not sh_df.empty:
@@ -863,13 +869,12 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
                     str(r["isin"]): ("PASS" if r["status"] == "COMPLIANT" else "FAIL_LAKE" if r["status"] == "NON_COMPLIANT" else "UNKNOWN")
                     for _, r in sh_df.iterrows()
                 }
+        except NoFundamentals:
+            pass                                    # no filings yet: every row is labelled from the vendor proxy
         except Exception as exc:  # noqa: BLE001
-            if "NoFundamentals" in type(exc).__name__ or "fundamentals" in str(exc).lower():
-                pit_shariah_map = {}
-            elif shariah_only and is_explicit_pit:
-                raise RuntimeError(f"strict PIT Shariah check failed: {exc}") from exc
-            else:
-                pit_shariah_map = {}
+            if shariah_only:
+                raise ShariahUnavailable(f"The Shariah check on company filings failed ({type(exc).__name__}: {exc}), so no filtered list is shown.") from exc
+            shariah_alert = [f"Shariah: the check on company filings failed ({type(exc).__name__}); labels show the vendor proxy only."]
 
     def _valid_cols_at(day_d: date, kt_d: datetime) -> list[str]:
         if sec_all.empty:
@@ -1589,7 +1594,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
     dd_min_high_pct = max(50.0, 100.0 - abs(float(alert_drawdown_52w_pct)))
     stop_loss_pct = -abs(float(alert_stop_loss_pct))
     tracker_unrl = 0.0
-    risk_alerts: list[str] = []
+    risk_alerts: list[str] = [*shariah_alert]
     for row in out_rows:
         if row.current_shares > 0:
             if held_val_egp > 0:
@@ -1759,7 +1764,7 @@ def alpha_backtest(
     if cached_bt is not None:
         return cached_bt
 
-    ret = pl.read_parquet(snap / "returns.parquet").select(["isin", "trade_date", "close", "split_factor", "ret_nominal"]).with_columns(pl.col("trade_date").cast(pl.Date))
+    ret = pl.read_parquet(snap / "returns.parquet").select(["isin", "trade_date", "close", "split_factor", "dividend", "ret_nominal"]).with_columns(pl.col("trade_date").cast(pl.Date))
     con_schema = pl.read_parquet_schema(snap / "consensus.parquet")
     con_cols = ["isin", "trade_date", "volume", *(["open"] if "open" in con_schema else [])]
     con_pq = pl.read_parquet(snap / "consensus.parquet").select(con_cols).with_columns(pl.col("trade_date").cast(pl.Date))
@@ -1892,11 +1897,15 @@ def generate_daily_brief(
         aer_db_path=aer_db_path, enrichment_home=enrichment_home,
         mode_env=mode_env, home_dir=home_dir, holdings_path=holdings_path,
     )
-    shariah_top = alpha_scanner(
-        mode="target", top_n=15, shariah_only=True,
-        exclude_tickers=sp.excluded_tickers, aer_db_path=aer_db_path, enrichment_home=enrichment_home,
-        mode_env=mode_env, home_dir=home_dir, holdings_path=holdings_path,
-    )
+    try:
+        shariah_rows = alpha_scanner(
+            mode="target", top_n=15, shariah_only=True,
+            exclude_tickers=sp.excluded_tickers, aer_db_path=aer_db_path, enrichment_home=enrichment_home,
+            mode_env=mode_env, home_dir=home_dir, holdings_path=holdings_path,
+        ).rows[:8]
+        shariah_note = []
+    except ShariahUnavailable as exc:
+        shariah_rows, shariah_note = [], [f"- {exc}"]
     now_iso = datetime.now(timezone.utc).isoformat()
     buys = [r for r in rebal.rows if r.action == "BUY"][:8]
     sells = [r for r in rebal.rows if r.action in ("SELL", "EXIT")][:8]
@@ -1921,7 +1930,8 @@ def generate_daily_brief(
     else:
         lines.append("- No actionable delta above threshold.")
     lines += ["", "## Top Shariah Proxy Picks (TradingView BS)"]
-    for r in shariah_top.rows[:8]:
+    lines += shariah_note
+    for r in shariah_rows:
         ev = f" · Event: {r.upcoming_event}" if r.upcoming_event else ""
         lines.append(f"- `{r.ticker}` ({r.sector or '—'}) — Wt `{r.hrp_weight_pct}%` · Close `{r.close}` · Q4 `{r.quality_score_4 if r.quality_score_4 is not None else '—'}/4`{ev}")
     md = "\n".join(lines) + "\n"
@@ -1973,7 +1983,7 @@ def generate_daily_brief(
             quality_score_4=r.quality_score_4,
             upcoming_event=r.upcoming_event,
         )
-        for r in shariah_top.rows[:8]
+        for r in shariah_rows
     ]
 
     return A.DailyActionBrief(
@@ -1994,6 +2004,20 @@ def generate_daily_brief(
     )
 
 
+def home_daily_brief(home_dir: Path, *, enrichment_home: Path | None = None) -> A.DailyActionBrief:
+    """The brief for one real home, from the same ledger, tracker and feed database the app reads there (nightly job)."""
+    from egxlab.config import load_settings
+    from egxlab.market.live_feed import default_aer_db_path
+
+    settings = load_settings(home=str(home_dir), mode="real")
+    sp = load_scanner_portfolio(None, mode="real", home_dir=settings.home)
+    return generate_daily_brief(
+        **effective_book(read_ledger_book(ReadService(settings)), sp),
+        enrichment_home=enrichment_home, aer_db_path=default_aer_db_path(mode="real", home_dir=settings.home),
+        mode_env="real", home_dir=settings.home,
+    )
+
+
 def run_eod_refresh(
     *,
     enrichment_home: Path | None = None,
@@ -2001,6 +2025,7 @@ def run_eod_refresh(
     holdings_path: Path | None = None,
     mode_env: str = "real",
     home_dir: Path | None = None,
+    book: dict[str, Any] | None = None,
 ) -> A.EodRefreshOut:
     """Refresh TradingView EOD bars, materialize a new research snapshot, clear caches, and emit Daily Action Brief."""
     if mode_env != "real":
@@ -2071,7 +2096,8 @@ def run_eod_refresh(
     with _CACHE_LOCK:
         _ALPHA_CACHE.clear()
         _BACKTEST_CACHE.clear()
-    brief = generate_daily_brief(enrichment_home=enrich, aer_db_path=aer_db_path, holdings_path=holdings_path, mode_env=mode_env, home_dir=home_dir)
+    brief = generate_daily_brief(**(book or {}), enrichment_home=enrich, aer_db_path=aer_db_path, holdings_path=holdings_path,
+                                 mode_env=mode_env, home_dir=home_dir)
     elapsed = round(time.perf_counter() - t0, 2)
     return A.EodRefreshOut(
         ok=True,

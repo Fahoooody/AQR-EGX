@@ -697,7 +697,7 @@ export function AlphaScannerPanel() {
   const tabRefs = useRef<Partial<Record<AlphaSubTab, HTMLButtonElement | null>>>({});
   const [btNumeraire, setBtNumeraire] = useState<"nominal" | "real" | "usd">("usd");
   const [btHedgeMode, setBtHedgeMode] = useState<"sma10_50_50" | "none" | "breadth50_tbill">("sma10_50_50");
-  const [btCostStr, setBtCostStr] = useState("60");
+  const [btCostStr, setBtCostStr] = useState("100");
   const [btFeeProfileId, setBtFeeProfileId] = useState("custom_bps");
   const [btSlipStr, setBtSlipStr] = useState("0");
   const [selectedRow, setSelectedRow] = useState<TLakehouseAlphaRow | null>(null);

@@ -3,7 +3,12 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
+import json
+from pathlib import Path
+from types import SimpleNamespace
 
+import duckdb
+import pandas as pd
 import pytest
 
 from egxlab import contracts as C
@@ -140,3 +145,212 @@ def test_holdings_from_before_the_journal_are_kept_and_labelled():
     assert [p.nav_egp for p in curve] == [13000.0, 13000.0]
     assert curve[-1].cum_pnl_egp == 2000.0 and meta["net_contributions_egp"] == 100 * 80 + 3000
     assert meta["performance_basis"] == "HYPOTHETICAL_STATIC_HOLDINGS" and "AAA" in meta["methodology_note"]
+
+
+# ------------------------------------------------------------------ nightly job, feeds and collectors
+NIGHTLY = Path(__file__).resolve().parents[2] / "scripts" / "daily_eod_refresh.ps1"
+
+
+def test_the_python_inside_the_nightly_script_compiles_and_uses_the_app_home():         # 1, 10
+    src = NIGHTLY.read_text(encoding="utf-8-sig")
+    body = src.split("$pyCode = @'", 1)[1].split("\n'@", 1)[0]
+    compile(body, "daily_eod_refresh", "exec")
+    assert "home_daily_brief(" in body and "--home $AppHome" in src
+
+
+def test_a_missing_vendor_price_is_never_filled_from_yesterday(tmp_path):                # 4
+    from egxlab.market.live_feed.tv_scanner import _merge_with_existing_columns
+    old = tmp_path / "tv.json"
+    old.write_text(json.dumps({"rows": [{"symbol": "AAA", "close": 10.0, "volume": 5.0, "change_pct": 1.0, "total_debt": 7.0}]}), encoding="utf-8")
+    row, = _merge_with_existing_columns(old, [{"symbol": "AAA", "close": None, "volume": None, "total_debt": None}])
+    assert row["close"] is None and row["volume"] is None and "change_pct" not in row and row["total_debt"] == 7.0
+
+
+def test_an_empty_scanner_answer_keeps_the_last_good_file(tmp_path):                     # 15
+    from egxlab.market.live_feed.tv_scanner import collect_and_write_tv_fundamentals
+    good = tmp_path / "tradingview_egypt_fundamentals.json"
+    good.write_text('{"rows": [1]}', encoding="utf-8")
+    with pytest.raises(ValueError, match="no usable rows"):
+        collect_and_write_tv_fundamentals(tmp_path, post_fn=lambda *a, **k: (200, b'{"totalCount": 0, "data": []}'))
+    assert good.read_text(encoding="utf-8") == '{"rows": [1]}'
+
+
+@pytest.mark.parametrize("text, want", [                                                 # 9
+    ("Cash dividend, Coupon No. 15, value 0.50 EGP per share", "0.50"),
+    ("Cash Dividend 2026: EGP 1.25 per share", "1.25"),
+    ("Coupon No. 15 EGP 0.50", None),
+    ("Dividend 0,50 EGP", "0.50"),
+    ("Dividend 1,250 EGP", None),
+    ("Dividend 1,250.50 EGP", "1250.50"),
+    ("Dividend 50 piasters", "0.50"),
+    ("Dividend 50 piastres", "0.50"),
+    ("قيمة التوزيع ٠٫٧٥ جنيه", "0.75"),
+    ("Dividend 0.05 USD per share", None),
+    ("Cash Dividend 2026", None),
+    ("Dividend 0.25 EGP then a dividend of 0.30 EGP", None),
+])
+def test_dividend_amounts_need_a_currency_and_one_meaning(monkeypatch, text, want):
+    from egxlab.market.live_feed import refinery
+    monkeypatch.setattr(refinery, "_extract_pdf_text_chunks", lambda _b: f"{text}\nRecord Date 28/12/2026")
+    ev, = refinery.extract_pdf_dividend_events(b"x", pdf_sha256="a" * 64, fallback_ticker="AAA")
+    assert ev.amount_egp == (None if want is None else D(want))
+    disc = SimpleNamespace(heading="Cash Dividend", ticker_hint="AAA", code=1,
+                           content_html=f"Dividend per Share : {text}<br/>Record Date : 28/12/2026")
+    ev, = refinery.extract_egx_disclosure_dividend_events([disc])
+    assert ev.amount_egp == (None if want is None else D(want))
+
+
+def _sync(tmp_path, monkeypatch, **radar_fns):
+    from egxlab.market.live_feed import llm, radar, sync
+    quotes = pd.DataFrame([{"ticker": "AAA", "name": "Aaa", "close": 1.0}])
+    for name, fn in {"fetch_egx_quotes": lambda: quotes, "discover_news": lambda: [], "discover_egx_disclosures": lambda **k: [],
+                     "unreachable_sources": lambda: [], **radar_fns}.items():
+        monkeypatch.setattr(radar, name, fn)
+    monkeypatch.setattr(llm, "_build_client", lambda client=None: None)
+    monkeypatch.setattr(llm, "is_configured", lambda: False)
+    return sync
+
+
+def _rows(db, sql):
+    with duckdb.connect(str(db), read_only=True) as con:
+        return con.execute(sql).fetchall()
+
+
+def test_sync_writes_the_app_database_and_fails_when_a_feed_is_down(tmp_path, monkeypatch):  # 10, 15
+    sync = _sync(tmp_path, monkeypatch)
+    assert sync.main(["--home", str(tmp_path), "--pdf-dir", str(tmp_path / "pdf")]) == 0
+    assert _rows(tmp_path / "aer.duckdb", "SELECT ticker FROM quotes") == [("AAA",)]
+    sync = _sync(tmp_path, monkeypatch, fetch_egx_quotes=lambda: pd.DataFrame(columns=["ticker"]))
+    assert sync.main(["--home", str(tmp_path), "--pdf-dir", str(tmp_path / "pdf")]) == 1
+    sync = _sync(tmp_path, monkeypatch, unreachable_sources=lambda: ["Mubasher news"])
+    assert sync.main(["--home", str(tmp_path), "--pdf-dir", str(tmp_path / "pdf")]) == 1
+
+
+def test_an_unread_pdf_is_tried_again_and_the_exchange_ticker_wins(tmp_path, monkeypatch):   # 17, S1
+    from egxlab.market.live_feed import radar, refinery
+    sync = _sync(tmp_path, monkeypatch)
+    link = radar.RawDisclosureLink(source="EGX", title="t", url="u", ticker_hint="AAA.CA")
+    text = {"v": ""}
+    monkeypatch.setattr(refinery, "_extract_pdf_text_chunks", lambda _b: text["v"])
+    run = lambda: sync._prepare_disclosures_stage([(link, b"%PDF-1")], {"AAA", "BBB"}, set(), pdf_dir=tmp_path / "pdf")  # noqa: E731
+    assert run() == ([], [])
+    text["v"] = "Dividend 0.50 EGP\nRecord Date 28/12/2026"
+    monkeypatch.setattr(sync.hydrogen_brain, "summarize_disclosure_pdf", lambda *a, **k: SimpleNamespace(
+        canonical_ticker="BBB", company_name="B", qualitative_notes=None))
+    processed, batches = run()
+    assert len(processed) == 1 and batches[0][0][0].ticker == "AAA"
+
+
+def _event(refinery, eid, notes, amount=None, day=None):
+    return refinery.DeterministicEvent(event_id=eid, ticker="AAA", company_name="A", event_type="Record",
+                                       event_date=day or date(2099, 1, 5), amount_egp=amount, notes=notes)
+
+
+def test_one_payment_keeps_one_row_and_a_moved_vendor_date_leaves(tmp_path, monkeypatch):     # S2
+    from egxlab.market.live_feed import refinery
+    sync = _sync(tmp_path, monkeypatch)
+    con = duckdb.connect()
+    sync.init_schema(con)
+    sync._upsert_events(con, [_event(refinery, "bff", "Official EGX cash dividend notice.", D("0.5"))])
+    sync._upsert_events(con, [_event(refinery, "pdf", "Deterministic PDF extraction.")])
+    assert con.execute("SELECT event_id, amount_egp FROM events").fetchall() == [("bff", D("0.5"))]
+    sync._upsert_events(con, [_event(refinery, "pdf", "Deterministic PDF extraction.", D("0.5"))])
+    assert con.execute("SELECT event_id FROM events").fetchall() == [("pdf",)]
+    tv = "Deterministic TradingView EGX dividend schedule."
+    moved, kept = _event(refinery, "tv1", tv, day=date(2099, 2, 1)), _event(refinery, "tv2", tv, day=date(2099, 2, 8))
+    past = _event(refinery, "tv0", tv, day=date(2020, 1, 1))
+    sync._upsert_events(con, [past, moved, kept])
+    sync._drop_moved_tv_events(con, pd.DataFrame({"ticker": ["AAA"]}), [kept])
+    assert {r[0] for r in con.execute("SELECT event_id FROM events").fetchall()} == {"pdf", "tv0", "tv2"}
+
+
+def test_analysed_news_is_never_replaced_and_a_broken_database_stops_the_sync(tmp_path, monkeypatch):   # S3
+    sync = _sync(tmp_path, monkeypatch)
+    con = duckdb.connect()
+    sync.init_schema(con)
+    row = {"article_hash": "h", "published_at": datetime(2026, 12, 1, tzinfo=UTC), "source": "s", "ticker": "AAA", "headline": "x",
+           "sentiment": "Bullish", "is_material": True, "takeaway": sync.OFFLINE_TAKEAWAY, "url": "u"}
+    sync._upsert_news(con, [row])
+    sync._upsert_news(con, [{**row, "takeaway": "Analysed."}])
+    sync._upsert_news(con, [{**row, "takeaway": sync.OFFLINE_TAKEAWAY, "sentiment": "Neutral"}])
+    assert con.execute("SELECT takeaway, sentiment FROM news").fetchall() == [("Analysed.", "Bullish")]
+    monkeypatch.setattr(sync.time, "sleep", lambda _s: None)
+    bad = tmp_path / "bad.duckdb"
+    bad.write_bytes(b"not a database" * 400)
+    with pytest.raises(duckdb.Error):
+        sync._fetch_ro_snapshot(bad)
+
+
+def test_model_text_with_figures_is_not_stored():                                        # S5
+    from egxlab.market.live_feed.llm import _without_figures
+    assert _without_figures("Margins improved. Profit rose 45%. Demand is firm.") == "Margins improved. Demand is firm."
+    assert "figures" in _without_figures("سعر السهم ٤٥ جنيه")
+
+
+def test_a_404_keeps_the_dividend_history(tmp_path):                                     # S4
+    from egxlab.staging.corporate_actions import collect_stockanalysis_dividends
+    store = tmp_path / "stockanalysis_dividends.json"
+    store.write_text(json.dumps({"tickers": {"AAA": {"ticker": "AAA", "status": "OK", "history_count": 1, "history": [{"ex": "2025-01-01"}],
+                                                     "checked_at_utc": "2020-01-01T00:00:00+00:00"}}}), encoding="utf-8")
+    doc = collect_stockanalysis_dividends(tmp_path, ["AAA"], fetcher=lambda *a, **k: (404, b""))
+    assert doc["tickers"]["AAA"]["history_count"] == 1 and doc["tickers"]["AAA"]["status"] == "NOT_FOUND"
+
+
+def test_a_live_split_lookup_uses_the_collector_quota_journal(tmp_path, monkeypatch):     # S8
+    from egxlab.staging import corporate_actions, eodhd_capture
+    recon = {"stocks": [{"symbol": f"{t}.EGX", "counts": {"SPLIT_OR_BASIS_DIFF": 1}} for t in ("AAA", "BBB", "CCC")]}
+    home = tmp_path / "eodhd"
+    home.mkdir()
+    used, calls = {"n": 18}, []
+    monkeypatch.setattr(eodhd_capture, "read_usage", lambda _t, _d: eodhd_capture.Usage(used["n"], 20, 0))
+
+    def request(path, _q, _t):
+        calls.append(path)
+        used["n"] += 1
+        return "DATA", b"[]"
+    monkeypatch.setattr(eodhd_capture, "_request", request)
+    res = corporate_actions.collect_eodhd_targeted_splits(tmp_path, recon, eodhd_home=home, max_calls=5, token="demo-token")
+    assert calls == ["splits/AAA.EGX", "splits/BBB.EGX"] and res["requests"] == 2 and len(list(home.glob("quota-*.sqlite"))) == 1
+    res = corporate_actions.collect_eodhd_targeted_splits(tmp_path, recon, eodhd_home=home, max_calls=5, token="demo-token")
+    assert res["status"] == "QUOTA_EXHAUSTED" and len(calls) == 2
+    res = corporate_actions.collect_eodhd_targeted_splits(tmp_path, recon, eodhd_home=None, max_calls=5, token="demo-token")
+    assert res["status"] == "QUOTA_UNVERIFIED" and len(calls) == 2
+
+
+def test_a_damaged_checkpoint_is_kept_and_reported(tmp_path):                            # S6
+    from egxlab.staging.unified_refresh import UnifiedRefreshCoordinator
+    coord = UnifiedRefreshCoordinator(tmp_path)
+    coord.checkpoint_path.write_text("{broken", encoding="utf-8")
+    st = coord.load_checkpoint()
+    assert "CHECKPOINT_UNREADABLE" in st["failures"][0]["reason"]
+    assert coord.checkpoint_path.with_suffix(".corrupt.json").read_text(encoding="utf-8") == "{broken"
+
+
+def test_the_legacy_feed_copy_brings_its_unsaved_rows(tmp_path):                         # S7
+    from egxlab.market.live_feed import maybe_migrate_legacy_aer_db
+    old, new = tmp_path / "old.duckdb", tmp_path / "home" / "aer.duckdb"
+    con = duckdb.connect(str(old))
+    con.execute("PRAGMA disable_checkpoint_on_shutdown")
+    con.execute("CREATE TABLE t(a INT)")
+    con.execute("CHECKPOINT")
+    con.execute("INSERT INTO t VALUES (7)")
+    con.close()
+    assert Path(f"{old}.wal").is_file()
+    assert maybe_migrate_legacy_aer_db(new, legacy_path=old)
+    assert _rows(new, "SELECT a FROM t") == [(7,)]
+
+
+@pytest.mark.parametrize("book, want", [                                                 # S12
+    ({"has_ledger_events": True, "positions": {}}, []),
+    ({"has_ledger_events": True, "positions": {"AAA": 5, "SOLD": 0}}, ["AAA"]),
+    ({"has_ledger_events": False, "positions": {}}, ["OLD"]),
+])
+def test_sold_names_leave_the_aer_portfolio(tmp_path, monkeypatch, book, want):
+    from contextlib import nullcontext
+    from egxlab.api import aer_view
+    monkeypatch.setattr("egxlab.ledger.book.read_audited_book", lambda *a, **k: book)
+    fallback = tmp_path / "holdings.json"
+    fallback.write_text('{"portfolio": ["OLD"], "watchlist": []}', encoding="utf-8")
+    svc = SimpleNamespace(mode="real", settings=SimpleNamespace(account_id="main"), origins=set(),
+                          store=lambda: nullcontext(None), _visible=lambda _s: ([], None))
+    assert aer_view._resolve_holdings(svc, fallback).portfolio == want

@@ -301,18 +301,22 @@ def extract_statement_facts(pdf_path, securities: pd.DataFrame | None = None) ->
                                   "line_item": item, "value": v, "unit_multiplier": unit, "consolidated": p["cons"],
                                   "page": p["page"], "source_label": text, "page_spans": p.get("spans") or [],
                                   "flags": [f for f in (unit_flag, cat_flag) if f]})
+    main_end = max((f["main"] for f in facts), default=None)
+    main_types = {f["period_type"] for f in _label_periods([dict(f) for f in facts if f["fiscal_period_end"] == main_end], Counter())}
     facts = _label_periods(facts, refused)
     facts = _verify_fact_spans(facts, refused)
     facts = _dedupe(facts, refused)
     _identity(facts, report)
+    # Every column became public when this filing did, so the filing's own latest period dates them all: a prior-year
+    # comparative printed here was not readable (from this document) a year earlier.
+    issued = bool(issue and main_end and issue >= main_end)
+    assumed = max((assumed_available_at(main_end, t) for t in main_types or {"FY"}), default=None) if main_end else None
     out = []
     for f in facts:
         flags = list(f.pop("flags"))
-        pend, ptype = f["fiscal_period_end"], f["period_type"]
-        if issue and issue >= pend:
-            avail = end_of_day_cairo(issue).astimezone(timezone.utc)
-        else:
-            avail, flags = assumed_available_at(pend, ptype), flags + ["AVAILABILITY_ASSUMED"]
+        avail = end_of_day_cairo(issue).astimezone(timezone.utc) if issued else assumed
+        if not issued:
+            flags.append("AVAILABILITY_ASSUMED")
         out.append({"source_id": SOURCE_ID, "isin": isin, "ticker": ticker, "currency": "EGP", "document_sha256": sha,
                     "extraction_method": METHOD, "available_at": avail, "observed_at": observed,
                     "source_flags": ",".join(flags + ([] if isin else ["ISIN_UNMATCHED"])) or None, **f})

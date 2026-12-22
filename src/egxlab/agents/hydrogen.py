@@ -1207,7 +1207,7 @@ class HydrogenService:
         min_adv_egp = float(args.get("min_adv_egp") if args.get("min_adv_egp") is not None else 500_000.0)
         shariah_only = bool(args.get("shariah_only") or False)
         hedge_mode = str(args.get("hedge_mode") or "sma10_50_50").strip().lower()
-        rt_cost_bps = float(args.get("rt_cost_bps") if args.get("rt_cost_bps") is not None else 60.0)
+        rt_cost_bps = float(args.get("rt_cost_bps") if args.get("rt_cost_bps") is not None else 100.0)
         compare_hedges = bool(args.get("compare_hedges") or False)
         raw_excl = args.get("exclude_tickers")
         if isinstance(raw_excl, list):

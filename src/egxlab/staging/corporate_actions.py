@@ -674,18 +674,17 @@ def collect_stockanalysis_dividends(
         try:
             st, body = fetch(url, method="GET", body=None, headers={"Accept": "application/json,*/*"})
             fetched_count += 1
-            if st == 404:
-                cached_tickers[t] = {
-                    "ticker": t,
-                    "status": "NOT_FOUND",
-                    "checked_at_utc": now.isoformat(),
-                    "history_count": 0,
-                    "history": [],
-                }
-            elif st != 200:
+            if st not in (200, 404):
                 batch_errors.append(f"{t}: HTTP {st}")
-            else:
-                cached_tickers[t] = parse_stockanalysis_dividend_json(t, body)
+                continue
+            fresh = parse_stockanalysis_dividend_json(t, body) if st == 200 else {
+                "ticker": t, "status": "NOT_FOUND", "checked_at_utc": now.isoformat(), "history_count": 0, "history": [],
+            }
+            old = cached_tickers.get(t)
+            if not fresh["history_count"] and isinstance(old, dict) and old.get("history"):
+                # past dividends do not disappear: keep them and record only that this check found nothing
+                fresh = {**old, "status": fresh["status"], "checked_at_utc": fresh["checked_at_utc"]}
+            cached_tickers[t] = fresh
         except Exception as exc:
             batch_errors.append(f"{t}: {type(exc).__name__}: {exc}")
 
@@ -810,17 +809,53 @@ def collect_eodhd_targeted_splits(
                 }
             raise
 
-    fetch = fetcher or default_fetcher
+    quota = None
+    if fetcher is None:
+        # live calls spend the same daily allowance as the collector, so they go through its journal
+        from egxlab.staging.eodhd_capture import DailyQuota, _request, read_usage
+
+        usage = read_usage(raw_tok, now.date()) if lock_conn is not None else None
+        if usage is not None:
+            quota = DailyQuota(raw_tok, now.date(), usage, eodhd_home / f"quota-{now.date()}.sqlite")
+        if quota is None or not quota.remaining:
+            if lock_conn is not None:
+                lock_conn.rollback()
+                lock_conn.close()
+            return {
+                "source": "EODHD_SPLITS",
+                "status": "QUOTA_UNVERIFIED" if quota is None else "QUOTA_UNRECONCILED" if quota.held else "QUOTA_EXHAUSTED",
+                "admission": "RESEARCH_ONLY",
+                "production_eligible": False,
+                "admits_financial_figures": False,
+                "updated_at_utc": existing.get("updated_at_utc") or now.isoformat(),
+                "requests": 0,
+                "candidate_tickers": candidates,
+                "pending_tickers": pending,
+                "tickers": cached_tickers,
+            }
+
     requests_made = 0
     quota_exhausted = False
     errors: list[str] = []
     try:
         for t in pending[: max(0, max_calls)]:
             # Never embed token in saved metadata or error messages.
-            url = EODHD_SPLITS_URL.format(ticker=t, token=raw_tok)
             try:
-                st, body = fetch(url, method="GET", body=None, headers={"Accept": "application/json"})
-                requests_made += 1
+                if quota is not None:
+                    state, body = quota.request(lambda: _request(f"splits/{t}.EGX", {}, raw_tok))
+                    requests_made = quota.attempted
+                    if state in ("QUOTA_OR_DAY_BOUNDARY", "QUOTA_UNRECONCILED"):
+                        quota_exhausted = True
+                        errors.append(f"{t}: {state}")
+                        break
+                    if state != "DATA" and not state.startswith("HTTP_"):
+                        errors.append(f"{t}: {state}")
+                        continue
+                    st = 200 if state == "DATA" else int(state[5:])
+                else:
+                    url = EODHD_SPLITS_URL.format(ticker=t, token=raw_tok)
+                    st, body = fetcher(url, method="GET", body=None, headers={"Accept": "application/json"})
+                    requests_made += 1
                 if st in (402, 429):
                     quota_exhausted = True
                     errors.append(f"{t}: HTTP {st} quota/rate limited")

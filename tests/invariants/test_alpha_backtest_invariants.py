@@ -229,3 +229,50 @@ def test_ai_factor_rd_cannot_mutate_snapshot_or_escape_grammar():
     with pytest.raises(F_W.GrammarError):
         F_W.parse("open('foo', 'w')")
     assert F_W.parse("rank(ret_12_1) - zscore(rvol_252d)") is not None
+
+
+def _run_with_action(base: Path, kind: str) -> object:
+    """Five stocks with one economic path; on the ex-date the raw price drops because of a split, a dividend, or both."""
+    lake = Lakehouse.create(base / "lakehouse")
+    days = [d.date() for d in pd.bdate_range(date(2023, 1, 2), date(2024, 6, 28))]
+    ex, rows, actions = date(2024, 2, 14), [], []
+    factor = 0.5 if "split" in kind else 1.0
+    for i in range(5):
+        px, div = 20.0 + i, 0.0
+        for k, d in enumerate(days):
+            nxt = px * (1 + 0.0008 + 0.003 * math.sin((k + i * 4) / 4))
+            if d == ex and "div" in kind:
+                div = round(px * factor * 0.1, 4)
+                nxt -= div / factor
+            px = nxt
+            p = Decimal(str(round(px * (factor if d >= ex else 1.0), 4)))
+            rows.append({"source_id": "S1", "isin": f"EG000{i}", "ticker": f"T{i}", "trade_date": d, "open": p, "high": p, "low": p,
+                         "close": p, "volume": 5_000_000, "value": None, "currency": "EGP", "price_basis": "RAW", "source_flags": None,
+                         "available_at": datetime(d.year, d.month, d.day, 16, tzinfo=UTC), "observed_at": None})
+        for name, on in (("SPLIT", "split" in kind), ("DIVIDEND", "div" in kind)):
+            if on:
+                actions.append({"source_id": "CA", "isin": f"EG000{i}", "ex_date": ex, "kind": name,
+                                "split_factor": Decimal("2") if name == "SPLIT" else None,
+                                "cash_amount": Decimal(str(div)) if name == "DIVIDEND" else None, "currency": "EGP",
+                                "source_flags": None, "available_at": datetime(2024, 2, 1, tzinfo=UTC), "observed_at": None})
+    rec = datetime(2024, 7, 1, tzinfo=UTC)
+    lake.append("bars_raw", pd.DataFrame(rows), source_id="S1", source_path="b", source_sha256="b", recorded_at=rec)
+    lake.append("securities", pd.DataFrame([
+        {"source_id": "S1", "isin": f"EG000{i}", "ticker": f"T{i}", "name": "x", "first_trade_date": date(2022, 1, 1),
+         "last_trade_date": None, "status": "ACTIVE", "available_at": datetime(2023, 1, 1, tzinfo=UTC), "observed_at": None}
+        for i in range(5)]), source_id="S1", source_path="s", source_sha256="s", recorded_at=rec)
+    if actions:
+        lake.append("corporate_actions", pd.DataFrame(actions), source_id="CA", source_path="c", source_sha256="c", recorded_at=rec)
+    build_research_snapshot(lake.home, knowledge_ts=datetime(2024, 7, 3, tzinfo=UTC))
+    LAKE._BACKTEST_CACHE.clear()
+    return LAKE.alpha_backtest(top_n=5, min_adv_egp=0, max_sector_pct=100, hedge_mode="none", rt_cost_bps=0,
+                               start_date=date(2023, 10, 1), mode_env="demo", home_dir=base)
+
+
+@pytest.mark.invariant
+def test_backtest_holdings_follow_splits_and_earn_dividends(tmp_path):
+    base = _run_with_action(tmp_path / "base", "plain")
+    for kind, tolerance in (("split", 0.1), ("div", 0.6), ("split+div", 0.6)):       # a dividend waits in cash until the next rebalance
+        bt = _run_with_action(tmp_path / kind, kind)
+        assert bt.nominal.total_return_pct == pytest.approx(base.nominal.total_return_pct, abs=tolerance), kind
+        assert bt.nominal.max_dd_pct == pytest.approx(base.nominal.max_dd_pct, abs=0.6), kind

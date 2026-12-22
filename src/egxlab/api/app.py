@@ -1014,6 +1014,8 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             meta=svc.meta("RESEARCH"), data=LAKE.run_eod_refresh(
                 enrichment_home=enrichment_home, aer_db_path=aer_db_path, holdings_path=aer_holdings_path,
                 mode_env=settings.mode, home_dir=settings.home,
+                book=LAKE.effective_book(LAKE.read_ledger_book(svc), LAKE.load_scanner_portfolio(
+                    aer_holdings_path, mode=settings.mode, home_dir=settings.home)),
             ),
         )), methods=["POST"]),
         R("/api/v1/quant/engines", read(lambda r: A.Envelope[A.QuantEngines](meta=svc.meta("RESEARCH"), data=quant.engines()))),

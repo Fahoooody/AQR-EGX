@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, ROUND_HALF_UP
 import hashlib
 import html
 import io
@@ -35,9 +35,17 @@ from egxlab.staging.core import EgxCalendar
 CAIRO_TZ = ZoneInfo("Africa/Cairo")
 EGP_QUANT = Decimal("0.0001")
 
-_ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩٫٬", "0123456789..")
-_PIASTRE_RE = re.compile(r"\b(piastres?|pts?|قرش|قروش)\b", re.IGNORECASE)
-_NUM_RE = re.compile(r"([+-]?\d+(?:\.\d+)?)")
+_ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩٫٬", "0123456789.,")
+_PIASTRE_RE = re.compile(r"\b(piast(?:re|er)s?|pts?|قرش|قروش)\b", re.IGNORECASE)
+_FOREIGN_RE = re.compile(r"\b(?:USD|EUR|GBP|SAR|AED|KWD|dollars?|euros?)\b|[$€£]|دولار|يورو|ريال|درهم|دينار", re.IGNORECASE)
+_NUM_RE = re.compile(r"([+-]?)(\d(?:[\d.,]*\d)?)")
+_EGP_PAIR_RE = re.compile(
+    r"(?:(?<![\d.,])(\d(?:[\d.,]*\d)?)[ \t]*)?"
+    r"(?<![^\W\d_])(EGP|L\.?E|جنيه|piast(?:re|er)s?|pts?|قرش|قروش)(?![^\W\d_])"
+    r"(?:\.?[ \t]*(\d(?:[\d.,]*\d)?))?",
+    re.IGNORECASE,
+)
+_PAYOUT_LABEL_RE = re.compile(r"coupon|dividend|payout|amount|كوبون|قيمة التوزيع", re.IGNORECASE)
 _TICKER_RE = re.compile(r"\b([A-Z]{3,6})\b")
 _DATE_TOKEN_RE = re.compile(
     r"\b(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{4})\b"
@@ -130,6 +138,32 @@ def normalize_cairo_timestamp(raw: str | datetime | date | None) -> datetime | N
         return datetime(d.year, d.month, d.day, tzinfo=CAIRO_TZ)
 
 
+def _plain_number(token: str) -> Decimal:
+    """Read one printed number; a form that could mean two different numbers ("1,250") is refused, never guessed."""
+    if re.fullmatch(r"\d{1,3}(?:,\d{3})+\.\d+|[1-9]\d{0,2}(?:,\d{3}){2,}", token):
+        token = token.replace(",", "")
+    elif re.fullmatch(r"0,\d+|\d+,(?:\d{1,2}|\d{4,})", token):
+        token = token.replace(",", ".")
+    if not re.fullmatch(r"\d+(?:\.\d+)?", token):
+        raise ValueError(f"Ambiguous number {token!r}")
+    return Decimal(token)
+
+
+def _single_egp_amount(segments: list[str]) -> Decimal | None:
+    """The one EGP or piastre amount printed in these text segments; None when there is none or they disagree."""
+    found: set[Decimal] = set()
+    for seg in segments:
+        for before, unit, after in _EGP_PAIR_RE.findall(seg):
+            if before and after:                    # "15 EGP 0.50": the unit could belong to either number
+                return None
+            if before or after:
+                try:
+                    found.add(normalize_egp_amount(before or after, unit_hint=unit))
+                except ValueError:
+                    continue
+    return found.pop() if len(found) == 1 else None
+
+
 def normalize_egp_amount(raw_value: str | int | float | Decimal, *, unit_hint: str = "") -> Decimal:
     """Convert raw numeric payouts to quantized EGP Decimal(10,4), enforcing piastres -> EGP guard."""
     if isinstance(raw_value, bool):
@@ -138,6 +172,8 @@ def normalize_egp_amount(raw_value: str | int | float | Decimal, *, unit_hint: s
     text = arabic_to_ascii_digits(str(raw_value)).strip()
     hint_combined = f"{text} {arabic_to_ascii_digits(unit_hint)}".strip()
     is_piastres = bool(_PIASTRE_RE.search(hint_combined))
+    if _FOREIGN_RE.search(hint_combined):
+        raise ValueError(f"Not an EGP amount: {hint_combined!r}")
 
     if isinstance(raw_value, Decimal):
         val = raw_value
@@ -146,14 +182,10 @@ def normalize_egp_amount(raw_value: str | int | float | Decimal, *, unit_hint: s
             raise ValueError("Monetary amount is NaN")
         val = Decimal(str(raw_value))
     else:
-        cleaned = text.replace(",", "")
-        m = _NUM_RE.search(cleaned)
+        m = _NUM_RE.search(text)
         if not m:
             raise ValueError(f"Could not parse monetary amount from {raw_value!r}")
-        try:
-            val = Decimal(m.group(1))
-        except InvalidOperation as exc:
-            raise ValueError(f"Invalid decimal amount {raw_value!r}") from exc
+        val = _plain_number(m.group(2)) * (-1 if m.group(1) == "-" else 1)
 
     if not val.is_finite() or val < 0:
         raise ValueError(f"Monetary amount must be finite and non-negative, got {val!r}")
@@ -313,17 +345,11 @@ def extract_pdf_dividend_events(
         ticker = "MARKET"
 
     company = (fallback_company or ticker).strip()
-    amount_match = re.search(
-        r"(?:coupon|dividend|payout|amount|كوبون|قيمة التوزيع)[^\d]{0,24}(\d+(?:\.\d+)?)\s*(EGP|LE|جنيه|piastres?|pts?|قرش|قروش)?",
-        full_text,
-        re.IGNORECASE,
-    )
-    amount_egp: Decimal | None = None
-    if amount_match:
-        try:
-            amount_egp = normalize_egp_amount(amount_match.group(1), unit_hint=amount_match.group(2) or "")
-        except ValueError:
-            amount_egp = None
+    # 80 characters after each payout label, cut at a space so no number is read half
+    amount_egp = _single_egp_amount([
+        (full_text[m.end():m.end() + 80] + " ").rsplit(None, 1)[0] if m.end() + 80 < len(full_text) else full_text[m.end():]
+        for m in _PAYOUT_LABEL_RE.finditer(full_text)
+    ])
 
     events: list[DeterministicEvent] = []
     seen_ids: set[str] = set()
@@ -469,18 +495,8 @@ def extract_egx_disclosure_dividend_events(
         coupon_m = re.search(r"Coupon\s*No\.?\s*:\s*([0-9]+)", plain, re.IGNORECASE)
         coupon_str = f"Coupon #{coupon_m.group(1)}, " if coupon_m else ""
 
-        amt_m = re.search(
-            r"Dividend\s+per\s+Share\s*:\s*(EGP|LE|جنيه|piastres?|pts?|قرش|قروش)?\s*([0-9]+(?:[.,][0-9]+)?)\s*(EGP|LE|جنيه|piastres?|pts?|قرش|قروش)?",
-            plain,
-            re.IGNORECASE,
-        )
-        amount_egp: Decimal | None = None
-        if amt_m:
-            unit_hint = f"{amt_m.group(1) or ''} {amt_m.group(3) or ''}".strip()
-            try:
-                amount_egp = normalize_egp_amount(amt_m.group(2), unit_hint=unit_hint)
-            except ValueError:
-                amount_egp = None
+        amt_m = re.search(r"Dividend\s+per\s+Share\s*:\s*([^\n\r]*)", plain, re.IGNORECASE)
+        amount_egp = _single_egp_amount([amt_m.group(1)]) if amt_m else None
 
         code = getattr(disc, "code", "")
         date_specs = (

@@ -461,3 +461,33 @@ def test_ops_notify_digest_and_redaction(tmp_path):
     )
     assert res["telegram"]["status"] == "failed" and secret_tok not in str(res)
     assert res["email"]["status"] == "sent" and len(sent_mails) == 1
+
+
+def test_a_failed_shariah_check_never_fills_a_shariah_only_list(lake, snap, tmp_path, monkeypatch):    # T-156
+    from egxlab.api import lakehouse_view as LAKE
+
+    def boom(*_a, **_k):
+        raise RuntimeError("fundamentals reader broke")
+    monkeypatch.setattr(LAKE, "screen_lake", boom)
+    LAKE._ALPHA_CACHE.clear()
+    kw = dict(sort="mf_hrp", top_n=10, min_adv_egp=0, capital_egp=100_000.0, exclude_thin_adv=False, max_sector_pct=100.0,
+              mode_env="demo", home_dir=tmp_path / "h")
+    with pytest.raises(LAKE.Unavailable, match="Shariah"):
+        LAKE.alpha_scanner(shariah_only=True, **kw)
+    assert any("Shariah" in a for a in LAKE.alpha_scanner(shariah_only=False, **kw).risk_alerts)
+    LAKE._ALPHA_CACHE.clear()
+
+
+def test_the_nightly_brief_reads_the_app_home(tmp_path, monkeypatch):                                  # T-156
+    from egxlab.api import lakehouse_view as LAKE
+    from egxlab.ledger.tracker import default_portfolio_path
+
+    home = tmp_path / "app_home"
+    tracker = default_portfolio_path(settings=load_settings(home=str(home), mode="real"), mode="real")
+    tracker.parent.mkdir(parents=True, exist_ok=True)
+    tracker.write_text('{"positions": {"AAA": 100}, "cash_egp": 5000}', encoding="utf-8")
+    monkeypatch.delenv("EGXLAB_AER_DB", raising=False)
+    monkeypatch.setattr(LAKE, "generate_daily_brief", lambda **kw: kw)
+    kw = LAKE.home_daily_brief(home, enrichment_home=tmp_path / "none")
+    assert kw["ledger_positions"] == {"AAA": 100} and kw["ledger_cash_egp"] == 5000
+    assert kw["home_dir"] == home and kw["aer_db_path"] == home / "aer.duckdb"

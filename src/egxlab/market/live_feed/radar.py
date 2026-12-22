@@ -220,6 +220,14 @@ class RawEgxDisclosure:
     pdf_urls: tuple[str, ...] = ()
 
 
+_UNREACHABLE: set[str] = set()
+
+
+def unreachable_sources() -> list[str]:
+    """Feeds whose latest request failed. An empty list from a feed that answered is not a failure."""
+    return sorted(_UNREACHABLE)
+
+
 def fetch_egx_quotes(limit: int = 350) -> pd.DataFrame:
     """Fetch bulk EGX equities snapshot + TradingView dividend calendar columns."""
     status, rows = fetch_tv_scanner(limit=limit, columns=CANONICAL_TV_COLUMNS)
@@ -289,15 +297,18 @@ def discover_egx_disclosures(
         "count": 50,
     }
     disclosures: list[RawEgxDisclosure] = []
+    _UNREACHABLE.discard("EGX disclosures")
     try:
         with httpx.Client(headers=EGX_BFF_HEADERS, timeout=timeout, follow_redirects=True) as client:
             resp = client.post(EGX_BFF_NEWS_URL, json=payload)
             if resp.status_code >= 400 or _is_f5_blocked(resp.text):
                 log.warning("EGX BFF disclosure feed unavailable (HTTP %s)", resp.status_code)
+                _UNREACHABLE.add("EGX disclosures")
                 return []
             body = resp.json()
             rows = body.get("data") if isinstance(body, dict) else None
             if not isinstance(rows, list):
+                _UNREACHABLE.add("EGX disclosures")
                 return []
             for row in rows:
                 if not isinstance(row, dict) or not isinstance(row.get("code"), int):
@@ -328,6 +339,7 @@ def discover_egx_disclosures(
                 )
     except Exception as exc:  # noqa: BLE001
         log.warning("EGX BFF disclosure discovery unavailable: %s", exc)
+        _UNREACHABLE.add("EGX disclosures")
     return disclosures
 
 
@@ -342,12 +354,14 @@ def discover_news(
     items: list[RawNewsItem] = []
     seen_urls: set[str] = set()
     mubasher_cap = min(limit, 18) if include_egx_disclosures else limit
+    _UNREACHABLE.discard("Mubasher news")
 
     try:
         with httpx.Client(headers=DEFAULT_HEADERS, timeout=timeout, follow_redirects=True) as client:
             resp = client.get(MUBASHER_EGX_URL)
             if resp.status_code >= 400 or _is_f5_blocked(resp.text):
                 log.warning("Mubasher EGX page unavailable (HTTP %s)", resp.status_code)
+                _UNREACHABLE.add("Mubasher news")
             else:
                 links, _, _, _ = _extract_links_and_text(resp.text)
                 for raw_href, headline in links:
@@ -374,6 +388,7 @@ def discover_news(
                         break
     except Exception as exc:  # noqa: BLE001
         log.warning("Mubasher news discovery unavailable: %s", exc)
+        _UNREACHABLE.add("Mubasher news")
 
     if include_egx_disclosures and len(items) < limit:
         remaining = limit - len(items)
