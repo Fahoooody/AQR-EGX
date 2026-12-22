@@ -71,13 +71,13 @@ Targeted tests per group, then the full Python suite, AER tests, web typecheck/t
 On `9fa8941`, all PASS; stamps in `outputs\tasks\T-156\runs\`, folder names ending `_9fa8941c`:
 - Full Python suite, run as 8 parallel parts that together list every test file (`20261222T1229520*` to `20261222T1229538*`).
 - AER tests `20261222T122954102Z_484791`; web tests 764 passed `20261222T122954408Z_508f46`; build `20261222T123012826Z_f8615d`; typecheck `20261222T123056182Z_401690`.
-- After the second review, `91e5546` (4 small changes): the 15 test files that touch those modules PASS; the full suite was not repeated.
+- **Last code commit `a4435b4`** (clean tree, after the second review): all 281 Python test files and the AER tests PASS; stamps end `_a4435b40`. An app quit cut off 3 of the first 8 parts, so every unconfirmed file was run again. The web code did not change after `9fa8941`.
 - Not run: the nightly script for real, live feeds, GitHub CI (needs a push).
 
 ## Review
 First pass, Claude Sonnet 5.6, read-only, on `29e70e8`: CHANGES_REQUESTED, 6 findings (nominal value read as a dividend, vendor-proxy Shariah pass not announced, future price in the curve, blank notice replacing a vendor amount, ledger warnings dropped, dividend before a split overpaid). All fixed in `9fa8941`. A notice amount without a currency stays blank on purpose; the vendor amount is kept and labelled.
 
-Second pass, same reviewer, on `9fa8941`: ACCEPT with 4 minor leftovers, fixed in `91e5546` (not reviewed again).
+Second pass, same reviewer, on `9fa8941`: ACCEPT with 4 minor leftovers, fixed in `91e5546` and `a4435b4` (not reviewed again).
 
 ## Next action
 Owner: decide S20 and S21, clean the Desktop checkout, then approve the merge and the push.
