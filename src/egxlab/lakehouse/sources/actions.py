@@ -1,19 +1,21 @@
 """Corporate actions for the lakehouse, one source_id per vendor, plus `reconcile_actions`. Read-only on every input.
 SPLIT: split_factor = new shares per old share. DIVIDEND: cash_amount per share in the stated currency.
 available_at is the announcement/declaration time when the source gives one, else the ex-date 00:00 Cairo.
-Vendors that list a bonus or split without a ratio, or a dividend without an ex-date, give no row (counted, never guessed).
+A bonus, rights issue or split listed without a ratio gives a SPLIT row with no factor, so the return across it is unknown
+instead of a false loss; a dividend without an ex-date gives no row (counted, never guessed).
 Vendors can quote dividends on different share bases; disagreements are reported by the reconciler, never adjusted away.
 Several rows of one vendor for one (isin, ex_date, kind) must carry one value, otherwise none is written (counted)."""
 import json
+import re
 from collections import Counter
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
 import pandas as pd
 
 from egxlab.staging.collection import _dec, _split_events, is_dividend, iter_captures
-from egxlab.staging.core import CAIRO
+from egxlab.staging.core import CAIRO, EgxCalendar
 
 COLUMNS = ["source_id", "isin", "ex_date", "kind", "split_factor", "cash_amount", "currency", "source_flags",
            "available_at", "observed_at"]
@@ -123,17 +125,45 @@ def eodhd_actions(path: Path, tmap: dict[str, str]) -> tuple[pd.DataFrame, Count
     return _rows("EODHD", items, stats), stats
 
 
-def foudalens_actions(path: Path, tmap: dict[str, str]) -> tuple[pd.DataFrame, Counter]:
-    """No rows today: FOUDALENS gives a payment date and, in free text, a record date, never the ex-date. Deriving the ex-date
-    from the record date was tested against 132 STOCKANALYSIS rows (record minus ex ranges from -8 to +3 days, none of the
-    derived keys matched) so nothing is guessed. Bonus shares and stock splits also carry no ratio. All are counted."""
-    stats = Counter()
-    for it in _load(path)["items"]:
-        if it["event_type"] in ("Bonus shares", "Stock split"):
-            stats["split_or_bonus_without_ratio_skipped"] += 1
-        elif it["event_type"] == "Cash dividend":
+def _share_change(it: dict, cal: EgxCalendar) -> tuple[date, date] | None:
+    """(known on, ex-date) of a listed share-count change. The ex-date is the first session after the record date: on
+    2026-12-22 this matched all 16 bonus issues that another vendor had also dated."""
+    d = date.fromisoformat(it["event_date"])
+    if it["event_type"] == "Stock split":
+        return d - timedelta(days=1), d
+    if it["event_type"] == "Rights issue" and it.get("status_label") == "Record":
+        return d, cal.next_session(d)
+    m = re.search(r"record date (\d{1,2}) ([A-Za-z]{3})", it.get("details") or "") if it["event_type"] == "Bonus shares" else None
+    if not m:
+        return None
+    rec = datetime.strptime(f"{m[1]} {m[2]} {d.year}", "%d %b %Y").date()
+    if rec > d:                                     # paid in January on a December record date
+        rec = rec.replace(year=rec.year - 1)
+    return rec, cal.next_session(rec)
+
+
+def foudalens_actions(path: Path, tmap: dict[str, str], calendar: EgxCalendar | None = None) -> tuple[pd.DataFrame, Counter]:
+    """Bonus shares, rights issues and splits: the date is listed, the ratio never is, so split_factor stays NULL (another
+    vendor's ratio for the same day still wins in reconcile_actions). Cash dividends give no row: only a payment date and a
+    free-text record date are listed, and an ex-date derived from it matched none of 132 STOCKANALYSIS rows."""
+    doc, stats, items, cal = _load(path), Counter(), [], calendar or EgxCalendar.load()
+    for it in doc["items"]:
+        if it["event_type"] == "Cash dividend":
             stats["dividend_without_ex_date_skipped"] += 1
-    return pd.DataFrame(columns=COLUMNS), stats
+        if it["event_type"] not in ("Bonus shares", "Stock split", "Rights issue"):
+            continue
+        isin = _need_isin(it["ticker"], tmap, stats)
+        try:
+            known = _share_change(it, cal) if isin else None
+        except (ValueError, TypeError):
+            known = None
+        if not known:
+            stats["share_change_without_date_skipped"] += bool(isin)
+            continue
+        items.append({"isin": isin, "ex": known[1], "kind": "SPLIT", "value": None, "currency": None,
+                      "flags": [f"NO_RATIO={it['event_type']}"], "available_at": _utc(known[0].isoformat()),
+                      "observed_at": _utc(doc["fetched_at_utc"])})
+    return _rows("FOUDALENS", items, stats), stats
 
 
 def yahoo_actions(collector_root: Path) -> tuple[pd.DataFrame, Counter]:

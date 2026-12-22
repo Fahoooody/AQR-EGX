@@ -128,17 +128,17 @@ def send_email_digest(
         return {"ok": False, "status": "failed", "error": f"SMTP {type(exc).__name__}"}
 
 
-def dispatch_daily_brief_notifications(
-    brief: A.DailyActionBrief,
+def dispatch_text(
+    subject: str,
+    text: str,
     *,
     env: Mapping[str, str] | None = None,
     env_path: Path | None = None,
     telegram_opener: Any | None = None,
     smtp_cls: Any | None = None,
 ) -> dict[str, Any]:
-    """Send configured phone/email digests cleanly; unconfigured channels report skipped."""
+    """Send one message to every configured channel (phone, email); unconfigured channels report skipped."""
     cfg = dict(env) if env is not None else load_local_notify_env(env_path)
-    text = format_brief_digest(brief)
     results: dict[str, Any] = {}
 
     tg_tok = (cfg.get("EGXLAB_TELEGRAM_BOT_TOKEN") or "").strip()
@@ -158,7 +158,7 @@ def dispatch_daily_brief_notifications(
         except ValueError:
             port = 587
         results["email"] = send_email_digest(
-            f"EGX Quant Lab EOD Brief ({brief.as_of_date})",
+            subject,
             text,
             host=smtp_host,
             port=port,
@@ -174,8 +174,13 @@ def dispatch_daily_brief_notifications(
     return results
 
 
+def dispatch_daily_brief_notifications(brief: A.DailyActionBrief, **channels: Any) -> dict[str, Any]:
+    return dispatch_text(f"EGX Quant Lab EOD Brief ({brief.as_of_date})", format_brief_digest(brief), **channels)
+
+
 __all__ = [
     "DEFAULT_NOTIFY_ENV_PATH",
+    "dispatch_text",
     "dispatch_daily_brief_notifications",
     "format_brief_digest",
     "load_local_notify_env",

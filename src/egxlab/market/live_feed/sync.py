@@ -7,6 +7,7 @@ preferring official EGX disclosures over TradingView estimates.
 from __future__ import annotations
 
 import argparse
+import faulthandler
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date, datetime, timezone
@@ -32,6 +33,9 @@ OFFLINE_TAKEAWAY = "Offline ingest (configure GEMINI_API_KEY for Hydrogen qualit
 PENDING_HYDROGEN_TAKEAWAY = "Pending Hydrogen analysis."
 
 _SYNC_PROCESS_LOCK = threading.RLock()
+
+
+MAX_PDFS_PER_RUN = 15
 
 
 @contextmanager
@@ -247,7 +251,7 @@ def _drop_moved_tv_events(
 ) -> None:
     """Remove a future vendor date the vendor no longer shows for a stock it still lists (the date was moved)."""
     listed = sorted({refinery.canonicalize_ticker(str(t)) for t in raw_df["ticker"].tolist() if t}) if "ticker" in raw_df else []
-    if listed:
+    if listed and current:                          # no dates at all is a broken answer, not proof that every date moved
         con.execute(
             "DELETE FROM events WHERE notes LIKE 'Deterministic TradingView%' AND event_date >= ? "
             "AND list_contains(?, ticker) AND NOT list_contains(?, event_id)",
@@ -273,9 +277,9 @@ def _infer_fallback_ticker(
         if token in known:
             return token
     low_blob = f"{headline} {body_text}".lower()
-    for tkr, name in quote_names:
-        parts = [w for w in name.lower().replace(".", " ").split() if len(w) >= 4]
-        if parts and parts[0] in low_blob:
+    first = [(tkr, next((w for w in name.lower().replace(".", " ").split() if len(w) >= 4), "")) for tkr, name in quote_names]
+    for tkr, word in first:
+        if word and word in low_blob and sum(w == word for _, w in first) == 1:     # "Egyptian" starts many names
             return tkr
     return "MARKET"
 
@@ -435,6 +439,7 @@ def _prepare_disclosures_stage(
     processed: list[tuple[str, str, datetime]] = []
     parsed_batches: list[tuple[list[refinery.DeterministicEvent], str | None]] = []
     local_seen = set(seen_pdfs)
+    tried = 0
     for link, raw_bytes in loaded:
         sha = refinery.compute_bytes_sha256(raw_bytes)
         archive_path = pdf_dir / f"{sha}.pdf"
@@ -442,6 +447,10 @@ def _prepare_disclosures_stage(
             archive_path.write_bytes(raw_bytes)
         if sha in local_seen:
             continue
+        if tried >= MAX_PDFS_PER_RUN:                   # each one may cost a model call; the rest waits for the next run
+            log.warning("More than %d new PDFs; the others wait for the next run.", MAX_PDFS_PER_RUN)
+            break
+        tried += 1
         local_seen.add(sha)
 
         try:
@@ -669,3 +678,7 @@ __all__ = [
     "sync_all",
     "main",
 ]
+
+if __name__ == "__main__":
+    faulthandler.dump_traceback_later(3600, exit=True)      # a hanging source must not block the nightly price refresh
+    raise SystemExit(main())

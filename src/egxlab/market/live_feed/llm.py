@@ -174,7 +174,12 @@ def load_local_env(root: Path | None = None) -> None:
     for env_file in candidates:
         if not env_file.is_file():
             continue
-        for raw_line in env_file.read_text(encoding="utf-8").splitlines():
+        try:
+            text = env_file.read_text(encoding="utf-8-sig")
+        except UnicodeDecodeError:
+            log.warning("%s is not UTF-8 text and was ignored.", env_file)
+            continue
+        for raw_line in text.splitlines():
             line = raw_line.strip()
             if not line or line.startswith("#") or "=" not in line:
                 continue

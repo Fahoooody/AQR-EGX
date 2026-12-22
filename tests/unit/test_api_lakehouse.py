@@ -156,10 +156,12 @@ def test_alpha_scanner_json_and_csv(client, snap):
     assert "action" in csv_r.text and "delta_shares" in csv_r.text
 
 
-def test_alpha_scanner_rebalance_shariah_and_aer_overlays(lake, snap, tmp_path):
+def test_alpha_scanner_rebalance_shariah_and_aer_overlays(lake, snap, tmp_path, monkeypatch):
     import json
     import duckdb
     from egxlab.api import lakehouse_view as LAKE
+
+    monkeypatch.setattr(LAKE, "sessions_behind", lambda d: (0, d))          # the synthetic bars count as current
 
     # Stage synthetic TradingView fundamentals with sector + BS fields
     enrich = tmp_path / "enrichment"
