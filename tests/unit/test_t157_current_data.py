@@ -264,6 +264,12 @@ def test_a_failed_nightly_run_is_logged_and_exits_non_zero(tmp_path, home_exists
     assert "| FAILED |" in (tmp_path / "p" / "aer" / "data" / "eod_refresh.log").read_text(encoding="utf-8-sig")
 
 
+def test_the_news_sync_starts_when_the_nightly_script_calls_it():
+    r = subprocess.run([sys.executable, "-m", "egxlab.market.live_feed.sync", "--help"], capture_output=True, text=True, timeout=120,
+                       env={**os.environ, "PYTHONPATH": str(Path(__file__).parents[2] / "src")})
+    assert r.returncode == 0 and "--home" in r.stdout                     # it used to exit 0 without doing anything
+
+
 @pytest.mark.skipif(sys.platform != "win32" or not shutil.which("powershell"), reason="Windows PowerShell only")
 def test_a_failed_news_sync_is_logged_even_when_prices_were_refreshed(tmp_path):
     fake = tmp_path / "python.cmd"                                        # fails only for the sync step
