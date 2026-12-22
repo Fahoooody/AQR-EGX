@@ -422,17 +422,19 @@ def read_ledger_book(svc: ReadService) -> dict[str, Any]:
 def effective_book(bk: dict[str, Any], sp: A.ScannerPortfolioOut) -> dict[str, Any]:
     """The one book the scanner and the brief size against: the audited ledger when it holds anything, else the tracker.
     Cash is what can still be spent: settled cash less buys that have not settled yet."""
+    warnings = [f"Ledger: {w}" for w in bk["warnings"][:5]]
     if bk["has_ledger_events"] or bk["positions"]:
         full = bk["has_ledger_events"]
         return {
             "ledger_positions": bk["positions"], "ledger_cash_egp": max(0.0, float(bk["cash_available"])), "ledger_source": "ledger",
             "avg_costs": bk["avg_costs"] if full else None,
             "realized_pnl_egp": float(bk["realized_pnl_egp"]) if full else 0.0,
-            "fees_paid_egp": float(bk["fees_paid_egp"]) if full else 0.0,
+            "fees_paid_egp": float(bk["fees_paid_egp"]) if full else 0.0, "ledger_warnings": warnings,
         }
     return {
         "ledger_positions": sp.positions, "ledger_cash_egp": sp.cash_egp, "ledger_source": "scanner_portfolio",
         "avg_costs": sp.avg_costs, "realized_pnl_egp": sp.realized_pnl_egp, "fees_paid_egp": sp.total_fees_egp,
+        "ledger_warnings": warnings,
     }
 
 
@@ -632,6 +634,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
                   exclude_tickers: Sequence[str] | None = None,
                   avg_costs: dict[str, float] | None = None,
                   realized_pnl_egp: float = 0.0, fees_paid_egp: float = 0.0,
+                  ledger_warnings: Sequence[str] = (),
                   alert_drawdown_52w_pct: float = 12.0, alert_stop_loss_pct: float = 10.0,
                   as_of_date: date | None = None, knowledge_ts: datetime | None = None,
                   fee_profile_id: str | None = None,
@@ -723,6 +726,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
         resolved_fee_profile, round(eff_adv_cap_pct, 2), int(max_price_age_sessions),
         round(float(cash_buffer_pct), 2), sec_sig, bool(allow_aer_held_lookup),
         tuple(excl_list), str(eff_enrich or ""), tv_mtime, str(held_path), held_mtime, str(aer_db or ""), aer_mtime,
+        tuple(ledger_warnings),
     )
     cached_alpha = _cache_get(_ALPHA_CACHE, cache_key)
     if cached_alpha is not None:
@@ -1041,6 +1045,10 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
 
     rank_col = (mf_score if sort == "mf_hrp" else hdlv_score).reindex(filtered_pool).dropna()
     selected = rank_col.nlargest(min(top_n, len(rank_col))).index
+    if shariah_only:
+        by_proxy = sum(pit_shariah_map.get(str(i)) != "PASS" for i in selected)
+        if by_proxy:
+            shariah_alert.append(f"Shariah: {by_proxy} of {len(selected)} listed stocks have no result from company filings; they pass on the vendor proxy only.")
 
     if len(selected) > 0:
         hist = r_nom.loc[:t_live, selected].tail(126).fillna(0.0)
@@ -1594,7 +1602,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
     dd_min_high_pct = max(50.0, 100.0 - abs(float(alert_drawdown_52w_pct)))
     stop_loss_pct = -abs(float(alert_stop_loss_pct))
     tracker_unrl = 0.0
-    risk_alerts: list[str] = [*shariah_alert]
+    risk_alerts: list[str] = [*ledger_warnings, *shariah_alert]
     for row in out_rows:
         if row.current_shares > 0:
             if held_val_egp > 0:
@@ -1871,6 +1879,7 @@ def generate_daily_brief(
     avg_costs: dict[str, float] | None = None,
     realized_pnl_egp: float = 0.0,
     fees_paid_egp: float = 0.0,
+    ledger_warnings: Sequence[str] = (),
     enrichment_home: Path | None = None,
     aer_db_path: Path | None = None,
     holdings_path: Path | None = None,
@@ -1892,18 +1901,20 @@ def generate_daily_brief(
         ledger_source=src, exclude_tickers=sp.excluded_tickers, avg_costs=costs,
         realized_pnl_egp=realized_pnl_egp if use_supplied else sp.realized_pnl_egp,
         fees_paid_egp=fees_paid_egp if use_supplied else sp.total_fees_egp,
+        ledger_warnings=ledger_warnings,
         alert_drawdown_52w_pct=sp.alert_drawdown_52w_pct,
         alert_stop_loss_pct=sp.alert_stop_loss_pct,
         aer_db_path=aer_db_path, enrichment_home=enrichment_home,
         mode_env=mode_env, home_dir=home_dir, holdings_path=holdings_path,
     )
     try:
-        shariah_rows = alpha_scanner(
+        shariah = alpha_scanner(
             mode="target", top_n=15, shariah_only=True,
             exclude_tickers=sp.excluded_tickers, aer_db_path=aer_db_path, enrichment_home=enrichment_home,
             mode_env=mode_env, home_dir=home_dir, holdings_path=holdings_path,
-        ).rows[:8]
-        shariah_note = []
+        )
+        shariah_rows = shariah.rows[:8]
+        shariah_note = [f"- {a}" for a in shariah.risk_alerts if a.startswith("Shariah:")]
     except ShariahUnavailable as exc:
         shariah_rows, shariah_note = [], [f"- {exc}"]
     now_iso = datetime.now(timezone.utc).isoformat()

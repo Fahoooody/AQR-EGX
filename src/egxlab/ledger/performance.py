@@ -142,10 +142,10 @@ def reconstruct_tracker_performance(
         # Cash and shares the journal does not explain were there before its first entry.
         initial_cash = max(ZERO, _dec(sp.cash_egp) - net_flow_cash)
         cur_pos, cur_basis, reconciled = _opening_holdings(sp, dated_events)
-        for tkr in cur_pos:
-            if cur_basis.get(tkr, ZERO) <= ZERO:        # no usable cost: start at the first known price
-                px0 = next((closes_by_date[d][tkr] for d in sim_dates if tkr in closes_by_date.get(d, {})), latest_closes.get(tkr, ZERO))
-                cur_basis[tkr] = Decimal(cur_pos[tkr]) * px0
+        no_cost = sorted(t for t in cur_pos if cur_basis.get(t, ZERO) <= ZERO)
+        for tkr in no_cost:                             # flat at the first known price until that date, so no gain is invented
+            px0 = next((closes_by_date[d][tkr] for d in sim_dates if tkr in closes_by_date.get(d, {})), latest_closes.get(tkr, ZERO))
+            cur_basis[tkr] = Decimal(cur_pos[tkr]) * px0
         opening_tickers = sorted(cur_pos)
         net_contributions += initial_cash + sum(cur_basis.values(), ZERO)
 
@@ -207,7 +207,7 @@ def reconstruct_tracker_performance(
                 px_m = (
                     day_px.get(tkr_h)
                     or last_seen_px.get(tkr_h)
-                    or (latest_closes.get(tkr_h) if after_last_bar else None)
+                    or (latest_closes.get(tkr_h) if after_last_bar and idx_d == len(sim_dates) - 1 else None)
                     or cur_basis.get(tkr_h, ZERO) / Decimal(q_h)
                 )
                 pos_val += Decimal(q_h) * px_m
@@ -247,6 +247,8 @@ def reconstruct_tracker_performance(
         )
         if opening_tickers:
             note += f" Assumed held since before the first entry: {', '.join(opening_tickers)}."
+        if no_cost:
+            note += f" No saved cost for {', '.join(no_cost)}: held at the first known price until that date."
         if not reconciled:
             note += " The saved positions hold fewer shares than the journal, so the curve can differ from the saved total."
         if after_last_bar:

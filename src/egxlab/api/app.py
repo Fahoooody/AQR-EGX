@@ -692,14 +692,13 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
         else:
             excl_tickers = sp.excluded_tickers
 
-        bk = LAKE.read_ledger_book(svc)
         data = LAKE.alpha_scanner(
             sort=sort, top_n=top_n, min_adv_egp=min_adv, capital_egp=capital,
             exclude_insider_sell=excl_ins, exclude_thin_adv=excl_thin,
             max_sector_pct=max_sector, max_pe=max_pe, min_roe=min_roe,
             mode=mode, min_trade_egp=1000.0 if min_trade is None else min_trade,
             shariah_only=shariah_only, exclude_tickers=excl_tickers,
-            **LAKE.effective_book(bk, sp),
+            **LAKE.effective_book(LAKE.read_ledger_book(svc), sp),
             alert_drawdown_52w_pct=sp.alert_drawdown_52w_pct,
             alert_stop_loss_pct=sp.alert_stop_loss_pct,
             as_of_date=as_of_d,
@@ -714,8 +713,6 @@ def create_app(settings: Settings, *, port: int, token: str | None = None, colle
             home_dir=settings.home,
             holdings_path=aer_holdings_path,
         )
-        if bk["warnings"]:
-            data = data.model_copy(update={"risk_alerts": [*(f"Ledger: {w}" for w in bk["warnings"][:5]), *data.risk_alerts]})
         if request.query_params.get("format") == "csv":
             return Response(LAKE.alpha_csv(data), media_type="text/csv", headers={
                 "content-disposition": 'attachment; filename="alpha_hrp_scanner.csv"',

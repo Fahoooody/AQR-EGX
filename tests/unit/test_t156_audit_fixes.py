@@ -83,6 +83,12 @@ def test_effective_book_uses_available_cash(tmp_path, settlement):
     assert eff["ledger_cash_egp"] == 10000.0 and eff["ledger_source"] == "ledger" and eff["ledger_positions"] == {"AAA": 900}
 
 
+def test_ledger_warnings_travel_with_the_book():
+    bk = {"has_ledger_events": True, "positions": {"AAA": 1}, "avg_costs": {}, "cash_available": 1, "realized_pnl_egp": 0,
+          "fees_paid_egp": 0, "warnings": ["CORPORATE_ACTIONS_NOT_READ"]}
+    assert LAKE.effective_book(bk, A.ScannerPortfolioOut())["ledger_warnings"] == ["Ledger: CORPORATE_ACTIONS_NOT_READ"]
+
+
 def test_effective_book_reads_the_report_book_and_never_goes_negative(tmp_path):
     st = load_settings(None, home=tmp_path / "home", mode="demo")
     with Store.open(st.db_path) as s:
@@ -111,9 +117,16 @@ def test_audited_book_reports_what_it_could_not_read(tmp_path, monkeypatch):
 THU, FRI, SUN, MON = date(2026, 12, 17), date(2026, 12, 18), date(2026, 12, 20), date(2026, 12, 21)
 
 
-def _curve(sp, closes, dates=(THU, SUN)):
+def _curve(sp, closes, dates=(THU, SUN), latest=None):
     return reconstruct_tracker_performance(sp=sp, as_of_date="", dates=list(dates), closes_by_date=closes,
-                                           bm_returns_by_date={}, latest_closes={})
+                                           bm_returns_by_date={}, latest_closes=latest or {})
+
+
+def test_a_day_is_never_valued_at_a_later_price():
+    sp = A.ScannerPortfolioOut(positions={"OLD": 10}, cash_egp=300, avg_costs={"OLD": 5.0}, trades=[
+        _fill("2026-12-17", "DEPOSIT", 1, 100.0, "CASH"), _fill("2026-12-21", "DEPOSIT", 1, 200.0, "CASH")])
+    curve, _ = _curve(sp, {}, latest={"OLD": D(100)})
+    assert [p.nav_egp for p in curve] == [150.0, 150.0, 1300.0]
 
 
 def test_weekend_deposit_counts_on_the_next_session():
@@ -188,6 +201,10 @@ def test_an_empty_scanner_answer_keeps_the_last_good_file(tmp_path):            
     ("Dividend 0.05 USD per share", None),
     ("Cash Dividend 2026", None),
     ("Dividend 0.25 EGP then a dividend of 0.30 EGP", None),
+    ("Cash dividend approved, shares of nominal value EGP 10 each", None),
+    ("Cash dividend approved, shares of 10 EGP par value", None),
+    ("Cash dividend 0.50 EGP per share, nominal value EGP 10", "0.50"),
+    ("قيمة التوزيع 0.50 جنيه للسهم، القيمة الاسمية 10 جنيه", "0.50"),
 ])
 def test_dividend_amounts_need_a_currency_and_one_meaning(monkeypatch, text, want):
     from egxlab.market.live_feed import refinery
@@ -262,6 +279,17 @@ def test_one_payment_keeps_one_row_and_a_moved_vendor_date_leaves(tmp_path, monk
     sync._upsert_events(con, [past, moved, kept])
     sync._drop_moved_tv_events(con, pd.DataFrame({"ticker": ["AAA"]}), [kept])
     assert {r[0] for r in con.execute("SELECT event_id FROM events").fetchall()} == {"pdf", "tv0", "tv2"}
+
+
+def test_a_notice_without_an_amount_keeps_the_vendor_amount_and_says_so(tmp_path, monkeypatch):
+    from egxlab.market.live_feed import refinery, sync
+    con = duckdb.connect(str(tmp_path / "v.duckdb"))
+    sync.init_schema(con)
+    sync._upsert_events(con, [_event(refinery, "tv", "TradingView calendar", D("0.5"))])
+    for _ in range(2):                                          # the same notice is read again on the next sync
+        sync._upsert_events(con, [_event(refinery, "egx", "Official EGX notice")])
+    row, = con.execute("SELECT event_id, amount_egp, notes FROM events").fetchall()
+    assert row[:2] == ("egx", D("0.5")) and "amount from TradingView" in row[2]
 
 
 def test_analysed_news_is_never_replaced_and_a_broken_database_stops_the_sync(tmp_path, monkeypatch):   # S3

@@ -237,21 +237,25 @@ def _run_with_action(base: Path, kind: str) -> object:
     days = [d.date() for d in pd.bdate_range(date(2023, 1, 2), date(2024, 6, 28))]
     ex, rows, actions = date(2024, 2, 14), [], []
     factor = 0.5 if "split" in kind else 1.0
+    early = kind.startswith("early")            # the dividend goes ex one session before the split, on a day without a bar
+    div_day, div_factor = (days[days.index(ex) - 1], 1.0) if early else (ex, factor)
     for i in range(5):
         px, div = 20.0 + i, 0.0
         for k, d in enumerate(days):
             nxt = px * (1 + 0.0008 + 0.003 * math.sin((k + i * 4) / 4))
-            if d == ex and "div" in kind:
-                div = round(px * factor * 0.1, 4)
-                nxt -= div / factor
+            if d == div_day and "div" in kind:
+                div = round(px * div_factor * 0.1, 4)
+                nxt -= div / div_factor
             px = nxt
+            if early and d == div_day:
+                continue
             p = Decimal(str(round(px * (factor if d >= ex else 1.0), 4)))
             rows.append({"source_id": "S1", "isin": f"EG000{i}", "ticker": f"T{i}", "trade_date": d, "open": p, "high": p, "low": p,
                          "close": p, "volume": 5_000_000, "value": None, "currency": "EGP", "price_basis": "RAW", "source_flags": None,
                          "available_at": datetime(d.year, d.month, d.day, 16, tzinfo=UTC), "observed_at": None})
         for name, on in (("SPLIT", "split" in kind), ("DIVIDEND", "div" in kind)):
             if on:
-                actions.append({"source_id": "CA", "isin": f"EG000{i}", "ex_date": ex, "kind": name,
+                actions.append({"source_id": "CA", "isin": f"EG000{i}", "ex_date": div_day if name == "DIVIDEND" else ex, "kind": name,
                                 "split_factor": Decimal("2") if name == "SPLIT" else None,
                                 "cash_amount": Decimal(str(div)) if name == "DIVIDEND" else None, "currency": "EGP",
                                 "source_flags": None, "available_at": datetime(2024, 2, 1, tzinfo=UTC), "observed_at": None})
@@ -272,7 +276,7 @@ def _run_with_action(base: Path, kind: str) -> object:
 @pytest.mark.invariant
 def test_backtest_holdings_follow_splits_and_earn_dividends(tmp_path):
     base = _run_with_action(tmp_path / "base", "plain")
-    for kind, tolerance in (("split", 0.1), ("div", 0.6), ("split+div", 0.6)):       # a dividend waits in cash until the next rebalance
+    for kind, tolerance in (("split", 0.1), ("div", 0.6), ("split+div", 0.6), ("early-div+split", 0.6)):       # a dividend waits in cash until the next rebalance
         bt = _run_with_action(tmp_path / kind, kind)
         assert bt.nominal.total_return_pct == pytest.approx(base.nominal.total_return_pct, abs=tolerance), kind
         assert bt.nominal.max_dd_pct == pytest.approx(base.nominal.max_dd_pct, abs=0.6), kind

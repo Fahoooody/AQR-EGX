@@ -1193,6 +1193,7 @@ class HydrogenService:
                 "rebalance_buy_egp": res.rebalance_buy_egp,
                 "rebalance_sell_egp": res.rebalance_sell_egp,
                 "rebalance_fees_egp": res.rebalance_fees_egp,
+                "risk_alerts": res.risk_alerts,
             }),
             "upcoming_events_count": res.upcoming_events_count,
             "shariah_pass_count": res.shariah_pass_count,

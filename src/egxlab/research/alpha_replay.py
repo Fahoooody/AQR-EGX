@@ -677,6 +677,13 @@ def run_causal_alpha_replay(
             if pd.isna(c_val) or float(c_val) <= 0:
                 continue
             factor, div = float(sf_clean.at[s_ts, isin]), float(div_ps.at[s_ts, isin])
+            r_t = r_nom.at[s_ts, isin]
+            if factor != 1.0 and div > 0.0 and not pd.isna(r_t):
+                # The feed sums the dividends; the recorded return knows which ones came before the split, per old share.
+                prev_c = close[isin].loc[:s_ts].dropna().iloc[-2]
+                per_old = max(0.0, float(prev_c) * (1.0 + float(r_t)) - float(c_val) * factor)
+                cash_settled += (Decimal(positions[isin]) * _d(per_old)).quantize(CENT)
+                div = 0.0
             if factor != 1.0:
                 new_sh = Decimal(positions[isin]) * _d(factor)
                 whole = int(new_sh.to_integral_value(rounding=ROUND_FLOOR))

@@ -45,7 +45,9 @@ _EGP_PAIR_RE = re.compile(
     r"(?:\.?[ \t]*(\d(?:[\d.,]*\d)?))?",
     re.IGNORECASE,
 )
-_PAYOUT_LABEL_RE = re.compile(r"coupon|dividend|payout|amount|كوبون|قيمة التوزيع", re.IGNORECASE)
+_NOMINAL_BEFORE_RE = re.compile(r"(?:\b(?:nominal|par|face)\b|اسمية)[^\d]{0,30}$", re.IGNORECASE)
+_NOMINAL_AFTER_RE = re.compile(r"^\W*(?:of\s+)?(?:nominal|par|face)\b", re.IGNORECASE)
+_PAYOUT_LABEL_RE = re.compile(r"coupon|dividend|payout|(?<!nominal )(?<!par )(?<!face )amount|كوبون|قيمة التوزيع", re.IGNORECASE)
 _TICKER_RE = re.compile(r"\b([A-Z]{3,6})\b")
 _DATE_TOKEN_RE = re.compile(
     r"\b(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{4})\b"
@@ -153,7 +155,10 @@ def _single_egp_amount(segments: list[str]) -> Decimal | None:
     """The one EGP or piastre amount printed in these text segments; None when there is none or they disagree."""
     found: set[Decimal] = set()
     for seg in segments:
-        for before, unit, after in _EGP_PAIR_RE.findall(seg):
+        for m in _EGP_PAIR_RE.finditer(seg):
+            before, unit, after = m.groups()
+            if _NOMINAL_BEFORE_RE.search(seg[:m.start()]) or _NOMINAL_AFTER_RE.search(seg[m.end():]):
+                continue                            # the share's nominal value is not a payout
             if before and after:                    # "15 EGP 0.50": the unit could belong to either number
                 return None
             if before or after:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import date, datetime, timezone
 import logging
 import os
@@ -145,6 +146,9 @@ def _is_official_event(notes: str) -> bool:
     return "official egx" in low or "pdf extraction" in low
 
 
+_VENDOR_AMOUNT_NOTE = "(amount from TradingView; the notice states no clear EGP amount)"
+
+
 def _upsert_events(
     con: duckdb.DuckDBPyConnection,
     events: list[refinery.DeterministicEvent],
@@ -165,25 +169,29 @@ def _upsert_events(
     existing_rows = con.execute(
         "SELECT event_id, ticker, event_type, event_date, notes, amount_egp FROM events WHERE ticker IS NOT NULL AND event_type IS NOT NULL"
     ).fetchall()
-    existing_by_key: dict[tuple[str, str, str], list[tuple[str, bool, bool]]] = {}
+    existing_by_key: dict[tuple[str, str, str], list[tuple[str, bool, Any, bool]]] = {}
     for eid, tkr, etype, edate, enotes, eamount in existing_rows:
         dt_s = edate.isoformat() if isinstance(edate, date) else str(edate or "")[:10]
         k = (str(tkr).upper().strip(), str(etype).upper().strip(), dt_s)
         existing_by_key.setdefault(k, []).append(
-            (str(eid), _is_official_event(str(enotes or "")), eamount is not None))
+            (str(eid), _is_official_event(str(enotes or "")), eamount, _VENDOR_AMOUNT_NOTE in str(enotes or "")))
 
     written = 0
     for key, ev in deduped.items():
         official_in = _is_official_event(ev.notes)
         existing_matches = existing_by_key.get(key, [])
-        if not official_in and any(is_off and eid != ev.event_id for eid, is_off, _ in existing_matches):
+        if not official_in and any(is_off and eid != ev.event_id for eid, is_off, _, _ in existing_matches):
             continue
         if official_in:
             # the notice and its PDF describe one payment: keep one row, and never swap a known amount for a blank.
             # "MARKET" rows have no known company, so two of them are not the same payment.
-            twins = [(e, off, amt) for e, off, amt in existing_matches if e != ev.event_id and not (off and key[0] == "MARKET")]
-            if ev.amount_egp is None and any(off and amt for _, off, amt in twins):
-                continue
+            twins = [(e, off, amt) for e, off, amt, _ in existing_matches if e != ev.event_id and not (off and key[0] == "MARKET")]
+            if ev.amount_egp is None:
+                if any(off and amt is not None for _, off, amt in twins) or any(e == ev.event_id and kept for e, _, _, kept in existing_matches):
+                    continue
+                vendor = next((amt for _, _, amt in twins if amt is not None), None)
+                if vendor is not None:
+                    ev = replace(ev, amount_egp=vendor, notes=f"{ev.notes} {_VENDOR_AMOUNT_NOTE}")
             for old_eid, _, _ in twins:
                 con.execute("DELETE FROM events WHERE event_id = ?", [old_eid])
 

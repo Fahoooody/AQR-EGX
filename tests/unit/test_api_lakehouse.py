@@ -203,6 +203,7 @@ def test_alpha_scanner_rebalance_shariah_and_aer_overlays(lake, snap, tmp_path):
     )
     assert [r.ticker for r in sh.rows] == ["AAA"] and sh.rows[0].name == "AAA Co Updated"
     assert sh.rows[0].shariah_proxy == "PASS" and sh.rows[0].quality_score_4 == 4
+    assert any("vendor proxy only" in a for a in sh.risk_alerts)            # no filings: the pass must say where it came from
     assert sh.rows[0].upcoming_event and "Ex-Dividend 2025-01-20" in sh.rows[0].upcoming_event
     assert "EX_DIV" in sh.rows[0].flags and sh.upcoming_events_count == 1
 
