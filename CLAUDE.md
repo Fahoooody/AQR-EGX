@@ -103,3 +103,8 @@ Keep: the active task and the owner's instructions verbatim; constraints in forc
 boundaries, approvals, the effort rule); branch, HEAD and every uncommitted or untracked path; unresolved findings with
 ID, status and evidence path; exact commands, test counts and errors; worker models. Mark each claim verified,
 reported or proposed.
+
+## Rules saved by Reflect
+
+- Continue working until I tell you to stop, even after the tasks are finished (saved Dec 2, 2026)
+- Track all work in docs/tasks/T-*.md and verify every phase through scripts\verify.ps1 in clean task worktrees, pausing for approval before deleting old worktrees, force-pushing, or running paid/quota-limited API calls (saved Dec 2, 2026)

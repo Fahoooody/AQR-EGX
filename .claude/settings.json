@@ -8,6 +8,6 @@
     }
   },
   "enabledPlugins": {
-    "effortless@effortless": true
+    "effortless@effortless": false
   }
 }
