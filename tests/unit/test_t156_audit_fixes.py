@@ -206,6 +206,7 @@ def test_an_empty_scanner_answer_keeps_the_last_good_file(tmp_path):            
     ("Cash dividend 0.50 EGP per share, nominal value EGP 10", "0.50"),
     ("Cash dividend for shares with a nominal value for each share amounting to EGP 10", None),
     ("Cash dividend EGP 0.50 (nominal value EGP 10)", "0.50"),
+    ("Cash dividend EGP 0.50, nominal value EGP 10", "0.50"),
     ("قيمة التوزيع 0.50 جنيه للسهم، القيمة الاسمية 10 جنيه", "0.50"),
 ])
 def test_dividend_amounts_need_a_currency_and_one_meaning(monkeypatch, text, want):

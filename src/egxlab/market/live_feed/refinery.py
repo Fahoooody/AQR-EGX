@@ -46,7 +46,7 @@ _EGP_PAIR_RE = re.compile(
     re.IGNORECASE,
 )
 _NOMINAL_BEFORE_RE = re.compile(r"(?:\b(?:nominal|par|face)\b|اسمية)[^\d]{0,80}$", re.IGNORECASE)
-_NOMINAL_AFTER_RE = re.compile(r"^[^\w(]*(?:of\s+)?(?:nominal|par|face)\b", re.IGNORECASE)
+_NOMINAL_AFTER_RE = re.compile(r"^\s*(?:of\s+)?(?:nominal|par|face)\b", re.IGNORECASE)
 _PAYOUT_LABEL_RE = re.compile(r"coupon|dividend|payout|(?<!nominal )(?<!par )(?<!face )amount(?!ing)|كوبون|قيمة التوزيع", re.IGNORECASE)
 _TICKER_RE = re.compile(r"\b([A-Z]{3,6})\b")
 _DATE_TOKEN_RE = re.compile(
