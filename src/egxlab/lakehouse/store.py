@@ -102,9 +102,10 @@ class Lakehouse:
                 return BatchReceipt("", table, source_id, 0, "", False)
         batch_id = hashlib.sha256("|".join(sorted(hashes) + [table, source_id]).encode()).hexdigest()[:24]
         manifest = self.home / "manifests" / f"{batch_id}.json"
-        if only_new and manifest.exists() and batch_id not in self.excluded_batches():
-            # the same rows were stored before and replaced since: this is a new recording of them, not a retry
-            batch_id = hashlib.sha256(f"{batch_id}|{recorded_at.astimezone(timezone.utc).isoformat()}".encode()).hexdigest()[:24]
+        excluded = self.excluded_batches() if only_new else ()
+        while only_new and manifest.exists() and batch_id not in excluded:
+            # the same rows were stored before and replaced since: a new recording, not a retry. An excluded id ends the chain.
+            batch_id = hashlib.sha256(f"{batch_id}|again".encode()).hexdigest()[:24]
             manifest = self.home / "manifests" / f"{batch_id}.json"
         parquet = self.home / "batches" / table / f"{batch_id}.parquet"
         if manifest.exists():

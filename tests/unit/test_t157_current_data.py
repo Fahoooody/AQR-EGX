@@ -67,6 +67,9 @@ def test_a_value_that_keeps_flipping_always_reads_the_last_one(tmp_path):
     for n, v in enumerate((10, 11, 10, 11)):
         _put(lake, [_bar(d, v), _bar(date(2026, 11, 2), 5)], T0 + timedelta(days=n), only_new=True)
         assert float(bars_asof(lake.connect(), T0 + timedelta(days=9)).iloc[0]["close"]) == v
+        last = lake.connect().execute("SELECT batch_id FROM bars_raw ORDER BY recorded_at DESC LIMIT 1").fetchone()[0]
+    lake.exclude_batch(last, reason="wrong", by="test", excluded_at=T0 + timedelta(days=5))
+    assert not _put(lake, [_bar(d, 11)], T0 + timedelta(days=6), only_new=True).created      # an excluded recording stays out
 
 
 # ---------------------------------------------------------------- an unknown share change is not a loss
@@ -108,8 +111,9 @@ def test_return_across_an_unknown_ratio_is_unknown_and_a_vendor_ratio_still_wins
     ratio = {**none, "source_id": "EODHD", "split_factor": Decimal("2.5"), "source_flags": None}
     r = total_returns(bars, ACT.reconcile_actions(pd.DataFrame([none, ratio])))
     assert r.iloc[0]["ret"] == pytest.approx(49.7 * 2.5 / 120 - 1)
-    near = {**ratio, "ex_date": date(2026, 12, 7)}                        # the same event, dated a session later by the vendor
-    assert list(ACT.reconcile_actions(pd.DataFrame([none, near]))["ex_date"]) == [date(2026, 12, 7)]
+    near = {**ratio, "ex_date": date(2026, 12, 8)}                        # a ratio dated later must not bring the false loss back
+    r = total_returns(bars, ACT.reconcile_actions(pd.DataFrame([none, near])))
+    assert pd.isna(r.iloc[0]["ret"])
 
 
 # ---------------------------------------------------------------- missed sessions come back from the saved captures
