@@ -22,7 +22,7 @@ Code, tests, the nightly script and web packages. Real data, homes, the collecto
 | 5 | Each run stored the whole price history again (936,002 of 940,013 Yahoo rows were exact copies) | Only new or changed rows are stored |
 | 6 | Home showed RISK-ON for an unknown regime | Shows REGIME UNKNOWN |
 | 7 | `npm audit`: 1 critical, 4 high | vite 8.4.5, zod 4.6.7 and transitive updates: 0 |
-| 9 | The nightly news, quote and filing sync never ran: `sync.py` had no start code, so `python -m` did nothing and exited 0 (T-156 wrongly described this step as working) | It starts now. With the configured key it makes Gemini calls for new headlines and up to 15 filings per night, so the owner approves this with the merge |
+| 9 | The nightly news, quote and filing sync never ran: `sync.py` had no start code, so `python -m` did nothing and exited 0 (T-156 wrongly described this step as working) | It starts now. With the configured key it makes Gemini calls for new headlines and at most 15 filings per run, so the owner approves this with the merge. Also fixed because it now runs: a one-hour limit so a hanging source cannot block prices, the 15-filing cap (local files were uncapped), an empty dividend answer no longer deletes future dates, a word shared by several companies no longer picks one, an unreadable `.env` is ignored |
 | 8 | Generated nightly files made the checkout dirty | Git-ignored |
 
 The ex-date rule (first session after the listed record date) matched all 16 bonus issues that another vendor had also dated.
@@ -34,7 +34,8 @@ Repeated on the final code `a542a77`, two runs in a row on fresh copies: both ex
 
 ## Known limits
 - The live feed sync and the TradingView download were not run. If that download fails, missed sessions wait for the next good run; the failure is announced.
-- Price jumps with no listed share change stay in the raw returns (KORA 2026-06-07 +1385%, POUL 2026-09-27 -75%, FCMD 2026-06-08 -45%, LUTS 2026-08-23 -43%); EXPA, GRCA and LUTS have splits that look dated days late. The scanner already leaves moves over 28% without a split out of momentum and volatility; on 2026-12-22 none of these stocks got a target. Their 52-week high can still read too low.
+- Price jumps with no listed share change stay in the raw returns (KORA 2026-06-07 +1385%, POUL 2026-09-27 -75%, FCMD 2026-06-08 -45%, LUTS 2026-08-23 -43%); EXPA, GRCA and LUTS have splits that look dated days late. The scanner already leaves moves over 28% without a split out of momentum and volatility; so momentum skips that day. On 2026-12-22 no stock gets a target because the DEFENSIVE regime sets the stock budget to zero; in RISK-ON, FCMD (rank 26) would be eligible with its June drop skipped. Their 52-week high can still read too low.
+- A filing whose AI summary fails keeps its parsed dividends but is not summarised again.
 - Every run still writes a new research snapshot of about 55 MB.
 - A ratio dated on another day than the share change leaves one unknown return, and the stock is not ranked for about 20 of its own sessions.
 - Macro, T-bill, FX, company fundamentals, index, insider and sentiment tables have no nightly step and still date from 2026-12-02 to 2026-12-04. `OLD DATA` covers prices only and does not flag them.

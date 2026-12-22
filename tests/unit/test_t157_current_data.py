@@ -10,6 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
+import duckdb
 import pandas as pd
 import pytest
 
@@ -20,6 +21,7 @@ from egxlab.lakehouse.research_snapshot import build_research_snapshot
 from egxlab.lakehouse.returns import total_returns
 from egxlab.lakehouse.sources import actions as ACT
 from egxlab.lakehouse.sources import bars_tv as TV
+from egxlab.market.live_feed import sync as SYNC
 
 UTC = timezone.utc
 T0 = datetime(2026, 12, 1, tzinfo=UTC)
@@ -268,6 +270,35 @@ def test_the_news_sync_starts_when_the_nightly_script_calls_it():
     r = subprocess.run([sys.executable, "-m", "egxlab.market.live_feed.sync", "--help"], capture_output=True, text=True, timeout=120,
                        env={**os.environ, "PYTHONPATH": str(Path(__file__).parents[2] / "src")})
     assert r.returncode == 0 and "--home" in r.stdout                     # it used to exit 0 without doing anything
+
+
+def test_one_sync_run_sends_at_most_fifteen_filings_to_the_model(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(SYNC.hydrogen_brain, "summarize_disclosure_pdf", lambda raw, *a, **k: calls.append(raw))
+    monkeypatch.setattr(SYNC.refinery, "_extract_pdf_text_chunks", lambda raw: "text")
+    monkeypatch.setattr(SYNC.refinery, "extract_pdf_dividend_events", lambda *a, **k: [])
+    link = SYNC.radar.RawDisclosureLink(source="x", title="x", url="x")
+    done, _ = SYNC._prepare_disclosures_stage([(link, b"%d" % n) for n in range(40)], set(), set(), pdf_dir=tmp_path)
+    assert len(calls) == len(done) == 15
+
+
+def test_a_shared_word_does_not_file_news_under_a_company():
+    names = [("AAA", "Egyptian Transport Co"), ("BBB", "Delta Sugar Company"), ("CCC", "Egyptian Chemical Industries")]
+    assert SYNC._infer_fallback_ticker("egyptian pound steady", "", set(), names) == "MARKET"
+    assert SYNC._infer_fallback_ticker("profit rises at delta sugar", "", set(), names) == "BBB"
+
+
+def test_an_answer_without_any_dividend_date_deletes_nothing():
+    con = duckdb.connect()
+    SYNC.init_schema(con)
+    con.execute("INSERT INTO events (event_id, ticker, event_type, event_date, notes) VALUES ('e', 'AAA', 'Ex-Dividend', '2999-01-01', 'Deterministic TradingView')")
+    SYNC._drop_moved_tv_events(con, pd.DataFrame({"ticker": ["AAA"]}), [])
+    assert con.execute("SELECT count(*) FROM events").fetchone()[0] == 1
+
+
+def test_an_unreadable_env_file_is_ignored(tmp_path):
+    (tmp_path / ".env").write_text("X=1", encoding="utf-16")
+    SYNC.hydrogen_brain.load_local_env(tmp_path)
 
 
 @pytest.mark.skipif(sys.platform != "win32" or not shutil.which("powershell"), reason="Windows PowerShell only")
