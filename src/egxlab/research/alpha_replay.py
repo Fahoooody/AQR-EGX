@@ -289,6 +289,20 @@ class ReplayBacktestOutput:
     data_quality_warnings: list[str] = field(default_factory=list)
 
 
+def share_break_flag(columns: Sequence[str]) -> pl.Expr:
+    """True on the first return after a share count changed by an unknown factor (bonus, rights or split without a ratio)."""
+    return (pl.col("flags").fill_null("").str.contains("ACTION_CONFLICT:SPLIT", literal=True) if "flags" in columns else pl.lit(False)).alias("share_break")
+
+
+def rolling_since_break(px: pd.DataFrame, share_break: pd.DataFrame, window: int, min_periods: int, stat: str) -> pd.DataFrame:
+    """Rolling ``stat`` of ``px`` that restarts at every share break: prices on its two sides do not compare."""
+    out = getattr(px.rolling(window, min_periods=min_periods), stat)()
+    for isin in share_break.columns[share_break.any()]:
+        parts = px[isin].groupby(share_break[isin].cumsum())
+        out[isin] = parts.transform(lambda s: getattr(s.rolling(window, min_periods=min_periods), stat)())
+    return out
+
+
 def run_causal_alpha_replay(
     *,
     con: duckdb.DuckDBPyConnection,
@@ -453,16 +467,18 @@ def run_causal_alpha_replay(
         has_fund_table = False
 
     # Fixed causal rolling window constants — never parameterized by global series length (prefix-invariant)
+    share_break = (pdf.pivot(index="trade_date", columns="isin", values="share_break").reindex_like(fwd_adj).eq(True)
+                   if "share_break" in pdf.columns else fwd_adj.notna() & False)
     log_r = np.log1p(r_nom)
     mom_12_1 = np.expm1(
         log_r.rolling(252, min_periods=20).sum()
         - log_r.rolling(21, min_periods=5).sum()
     )
-    high_52w = fwd_adj / fwd_adj.rolling(252, min_periods=20).max()
+    high_52w = fwd_adj / rolling_since_break(fwd_adj, share_break, 252, 20, "max")
     vol_60 = r_nom.rolling(60, min_periods=10).std()
     down_r = r_nom.where(r_nom < 0, 0.0)
     down_vol_60 = np.sqrt((down_r ** 2).rolling(60, min_periods=10).mean())
-    sma_126 = fwd_adj.rolling(126, min_periods=20).mean() / cum_sf
+    sma_126 = rolling_since_break(fwd_adj, share_break, 126, 20, "mean") / cum_sf
     med_val_60 = val.rolling(60, min_periods=5).median()
     obs_count_60 = r_nom.notna().rolling(60).sum()
 

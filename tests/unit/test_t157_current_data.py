@@ -62,6 +62,13 @@ def test_a_value_that_changes_back_is_stored_again(tmp_path):
     assert float(bars_asof(lake.connect(), T0 + timedelta(days=9)).iloc[0]["close"]) == 10.0
 
 
+def test_a_value_that_keeps_flipping_always_reads_the_last_one(tmp_path):
+    lake, d = Lakehouse.create(tmp_path / "lake"), date(2026, 11, 1)
+    for n, v in enumerate((10, 11, 10, 11)):
+        _put(lake, [_bar(d, v), _bar(date(2026, 11, 2), 5)], T0 + timedelta(days=n), only_new=True)
+        assert float(bars_asof(lake.connect(), T0 + timedelta(days=9)).iloc[0]["close"]) == v
+
+
 # ---------------------------------------------------------------- an unknown share change is not a loss
 def _feed(path, *items):
     path.write_text(json.dumps({"fetched_at_utc": "2026-12-22T17:33:00+00:00", "items": [
@@ -79,13 +86,13 @@ def test_listed_share_changes_become_undated_ratio_free_actions(tmp_path):
                ("Stock split", "Effective", "2026-11-11", "MLIC", ""),
                ("Subscription deadline", "Deadline", "2027-01-06", "GTWL", ""),
                ("Bonus shares", "Pays out", "2026-12-09", "NODATE", ""),
-               ("Rights issue", "Record", "not a date", "BAD", ""))
+               ("Rights issue", "Record", "not a date", "BAD", ""), ("Rights issue", "Record", None, "BAD", ""))
     tmap = {t: t for t in ("GTWL", "MPRC", "JAN", "EFID", "MLIC", "NODATE", "BAD")}
     df, stats = ACT.foudalens_actions(fp, tmap)
     got = {r["isin"]: r["ex_date"] for _, r in df.iterrows()}
     assert got == {"GTWL": date(2026, 12, 6), "MPRC": date(2026, 12, 13), "JAN": date(2026, 1, 4), "EFID": date(2026, 9, 29),
                    "MLIC": date(2026, 11, 11)}
-    assert set(df["kind"]) == {"SPLIT"} and df["split_factor"].isna().all() and stats["share_change_without_date_skipped"] == 2
+    assert set(df["kind"]) == {"SPLIT"} and df["split_factor"].isna().all() and stats["share_change_without_date_skipped"] == 3
     known = df.set_index("isin").loc["GTWL", "available_at"]
     assert known <= datetime(2026, 12, 5, 22, tzinfo=UTC)                                     # never dated after the ex-date opens
 
@@ -101,6 +108,8 @@ def test_return_across_an_unknown_ratio_is_unknown_and_a_vendor_ratio_still_wins
     ratio = {**none, "source_id": "EODHD", "split_factor": Decimal("2.5"), "source_flags": None}
     r = total_returns(bars, ACT.reconcile_actions(pd.DataFrame([none, ratio])))
     assert r.iloc[0]["ret"] == pytest.approx(49.7 * 2.5 / 120 - 1)
+    near = {**ratio, "ex_date": date(2026, 12, 7)}                        # the same event, dated a session later by the vendor
+    assert list(ACT.reconcile_actions(pd.DataFrame([none, near]))["ex_date"]) == [date(2026, 12, 7)]
 
 
 # ---------------------------------------------------------------- missed sessions come back from the saved captures
@@ -135,7 +144,7 @@ def test_sessions_behind_counts_trading_days_only():
 
 
 # ---------------------------------------------------------------- the scanner
-def _lake_with_history(tmp_path, monkeypatch, *, split_on=None):
+def _lake_with_history(tmp_path, monkeypatch, *, split_on=None, aaa_every=1, bbb_stops=0):
     base = tmp_path / "home"
     lake = Lakehouse.create(base / "lakehouse")
     days = [d.date() for d in pd.bdate_range(date(2024, 1, 2), date(2024, 12, 31))]
@@ -144,6 +153,8 @@ def _lake_with_history(tmp_path, monkeypatch, *, split_on=None):
         px = 50.0 - 5 * i
         for n, d in enumerate(days):
             px *= 1.0005 + 0.001 * ((n + i) % 3 - 1)
+            if (tkr == "AAA" and n % aaa_every) or (tkr == "BBB" and n >= len(days) - bbb_stops):
+                continue
             rows.append(_bar(d, round(px * (0.4 if tkr == "AAA" and split_on and d >= split_on else 1), 4), isin, tkr))
         sec.append({"source_id": "S1", "isin": isin, "ticker": tkr, "name": tkr, "first_trade_date": date(2023, 1, 1),
                     "last_trade_date": None, "status": "ACTIVE", "available_at": datetime(2024, 1, 1, tzinfo=UTC), "observed_at": None})
@@ -196,6 +207,41 @@ def test_a_held_stock_after_an_unknown_share_change_is_not_an_exit_or_a_stop_los
     assert len(mine) == 1 and "share count changed on 2024-12-23" in mine[0]
 
 
+def _held(kw, **k):
+    LAKE._ALPHA_CACHE.clear()
+    res = LAKE.alpha_scanner(mode_env="real", mode="rebalance", ledger_positions={"AAA": 100}, avg_costs={"AAA": 50.0}, **{**kw, **k})
+    return next(r for r in res.rows if r.ticker == "AAA"), [a for a in res.risk_alerts if a.startswith("AAA")]
+
+
+def test_a_thinly_traded_stock_waits_for_enough_prices_not_for_calendar_time(tmp_path, monkeypatch):
+    kw = _lake_with_history(tmp_path, monkeypatch, split_on=date(2024, 11, 8), aaa_every=3)      # 37 sessions, about 13 prices ago
+    _at(monkeypatch, date(2024, 12, 31))
+    row, alerts = _held(kw)
+    assert (row.action, row.delta_shares) == ("HOLD", 0) and len(alerts) == 1 and "ratio unknown" in alerts[0]
+
+
+def test_an_excluded_stock_is_still_an_exit_after_a_share_change(tmp_path, monkeypatch):
+    kw = _lake_with_history(tmp_path, monkeypatch, split_on=date(2024, 12, 23))
+    _at(monkeypatch, date(2024, 12, 31))
+    row, _ = _held(kw, exclude_tickers=["AAA"])
+    assert row.action == "EXIT" and row.delta_shares < 0
+
+
+def test_a_later_loss_alert_still_names_the_share_change(tmp_path, monkeypatch):
+    kw = _lake_with_history(tmp_path, monkeypatch, split_on=date(2024, 9, 2))
+    _at(monkeypatch, date(2024, 12, 31))
+    _, alerts = _held(kw)
+    assert any("P&L -" in a and "share count changed on 2024-09-02" in a for a in alerts)
+
+
+def test_a_blocked_buy_always_has_an_alert(tmp_path, monkeypatch):
+    kw = _lake_with_history(tmp_path, monkeypatch, bbb_stops=5)
+    _at(monkeypatch, date(2025, 1, 1))                                    # one session behind, so no OLD DATA line
+    res = LAKE.alpha_scanner(mode_env="real", **kw)
+    assert res.data_lag_sessions == 1 and next(r for r in res.rows if r.ticker == "BBB").stale_blocked
+    assert any(a.startswith("BBB: STALE_PRICE") for a in res.risk_alerts)
+
+
 # ---------------------------------------------------------------- a failed nightly run is heard
 @pytest.mark.skipif(sys.platform != "win32" or not shutil.which("powershell"), reason="Windows PowerShell only")
 @pytest.mark.parametrize("home_exists", [False, True])
@@ -212,6 +258,21 @@ def test_a_failed_nightly_run_is_logged_and_exits_non_zero(tmp_path, home_exists
                        capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
     assert r.returncode != 0
     assert "| FAILED |" in (tmp_path / "p" / "aer" / "data" / "eod_refresh.log").read_text(encoding="utf-8-sig")
+
+
+@pytest.mark.skipif(sys.platform != "win32" or not shutil.which("powershell"), reason="Windows PowerShell only")
+def test_a_failed_news_sync_is_logged_even_when_prices_were_refreshed(tmp_path):
+    fake = tmp_path / "python.cmd"                                        # fails only for the sync step
+    fake.write_text("@echo off\necho %* | findstr live_feed >nul && exit /b 3\nexit /b 0\n", encoding="ascii")
+    (tmp_path / "home").mkdir()
+    nowhere = str(tmp_path / "none")
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(NIGHTLY),
+                        "-ProjectRoot", str(tmp_path / "p"), "-AppHome", str(tmp_path / "home"), "-PythonExe", str(fake),
+                        "-LakehouseHome", nowhere, "-EnrichmentHome", nowhere, "-CollectorRoot", nowhere, "-EodhdRoot", nowhere,
+                        "-ExpansionRoot", nowhere, "-NoNotify", "-NoPush"],
+                       capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+    assert r.returncode == 1
+    assert "| FAILED | The news and quote sync failed" in (tmp_path / "p" / "aer" / "data" / "eod_refresh.log").read_text(encoding="utf-8-sig")
 
 
 def test_a_plain_message_reaches_the_configured_channels():

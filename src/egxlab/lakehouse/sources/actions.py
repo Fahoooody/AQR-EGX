@@ -155,7 +155,7 @@ def foudalens_actions(path: Path, tmap: dict[str, str], calendar: EgxCalendar | 
         isin = _need_isin(it["ticker"], tmap, stats)
         try:
             known = _share_change(it, cal) if isin else None
-        except ValueError:
+        except (ValueError, TypeError):
             known = None
         if not known:
             stats["share_change_without_date_skipped"] += bool(isin)
@@ -227,8 +227,11 @@ def reconcile_actions(actions_asof_df: pd.DataFrame) -> pd.DataFrame:
     sources listed as DISSENT:<source>. SINGLE_SOURCE: one source, its own value. CONFLICT: sources disagree with no unique
     agreeing group (value NULL, flag ACTION_CONFLICT). Nothing is picked silently. vendor_flags carries every vendor's own
     source_flags (e.g. record_status=QUARANTINED), so a single-source Yahoo row is visibly not an admitted figure."""
-    out = []
-    for (isin, ex, kind), g in actions_asof_df.groupby(["isin", "ex_date", "kind"], sort=True):
+    out, df = [], actions_asof_df
+    rated = {i: list(g) for i, g in df[(df["kind"] == "SPLIT") & df["split_factor"].notna()].groupby("isin")["ex_date"]} if len(df) else {}
+    for (isin, ex, kind), g in df.groupby(["isin", "ex_date", "kind"], sort=True):
+        if kind == "SPLIT" and g["split_factor"].isna().all() and any(abs((ex - d).days) <= 5 for d in rated.get(isin, ())):
+            continue                                # the same event with a ratio, dated a few days apart by another vendor
         col = "split_factor" if kind == "SPLIT" else "cash_amount"
         pts = [(r.source_id, (Decimal(str(getattr(r, col))), r.currency)) for r in g.itertuples() if pd.notna(getattr(r, col))]
         vendor = ";".join(f"{r.source_id}:{r.source_flags}" for r in g.itertuples() if isinstance(getattr(r, "source_flags", None), str) and r.source_flags)

@@ -39,7 +39,7 @@ from egxlab.api.service import NotFound, ReadService
 from egxlab.config import ROOT
 from egxlab.lakehouse import Lakehouse, SCHEMAS, SCHEMA_VERSION
 from egxlab.lakehouse.sources.bars_tv import last_egx_session, sessions_behind
-from egxlab.research.alpha_replay import resolve_fee_fn, run_causal_alpha_replay
+from egxlab.research.alpha_replay import resolve_fee_fn, rolling_since_break, run_causal_alpha_replay, share_break_flag
 from egxlab.lakehouse.pit import NoFundamentals
 from egxlab.research.shariah import screen_lake
 
@@ -738,8 +738,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
     ret = pl.read_parquet(snap / "returns.parquet")
     ret = ret.select(
         "isin", pl.col("trade_date").cast(pl.Date), "close", "split_factor", "ret_nominal",
-        # the share count changed by an unknown factor (bonus, rights or split without a ratio)
-        (pl.col("flags").fill_null("").str.contains("ACTION_CONFLICT:SPLIT", literal=True) if "flags" in ret.columns else pl.lit(False)).alias("share_break"),
+        share_break_flag(ret.columns),
     )
     con_pq = pl.read_parquet(snap / "consensus.parquet").select(["isin", "trade_date", "volume"]).with_columns(pl.col("trade_date").cast(pl.Date))
     bar_cutoff = as_of_date
@@ -813,13 +812,14 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
         w126, min126 = max(2, n_obs), min(5, max(2, n_obs))
         min_obs_req = max(2, n_obs - 1)
     mom_12_1 = np.expm1(log_r.rolling(w252, min_periods=min252).sum() - log_r.rolling(w21, min_periods=min21).sum())
-    high_52w = fwd_adj / fwd_adj.rolling(w252, min_periods=min252).max()
+    share_break = pdf.pivot(index="trade_date", columns="isin", values="share_break").sort_index().eq(True)
+    high_52w = fwd_adj / rolling_since_break(fwd_adj, share_break, w252, min252, "max")
     vol_60 = r_nom.rolling(w60, min_periods=min60).std()
     down_r = r_nom.where(r_nom < 0, 0.0)
     down_vol_60 = np.sqrt((down_r ** 2).rolling(w60, min_periods=min60).mean())
     med_val_60 = val.rolling(w60, min_periods=min_v60).median()
     obs_count_60 = r_nom.notna().rolling(w60).sum()
-    sma_126 = fwd_adj.rolling(w126, min_periods=min126).mean() / cum_sf
+    sma_126 = rolling_since_break(fwd_adj, share_break, w126, min126, "mean") / cum_sf
 
     r_ff = r_nom.ffill(limit=5)
     c_ff = close.ffill(limit=5)
@@ -829,17 +829,14 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
     dv60_ff = down_vol_60.ffill(limit=5)
     mv60_ff = med_val_60.ffill(limit=5)
     obs_ff = obs_count_60.ffill(limit=5)
-    # Prices before and after an unknown share change do not compare: highs and averages restart there.
-    share_break = pdf.pivot(index="trade_date", columns="isin", values="share_break").sort_index().eq(True)
-    recent_change: dict[str, str] = {}
+    share_changes: dict[str, str] = {}              # last unknown share change per stock
+    too_new: set[str] = set()                       # too few prices since then to rank the stock again
     for isin in share_break.columns[share_break.any()]:
         epoch = share_break[isin].cumsum()
-        part = fwd_adj[isin].groupby(epoch)
-        high_52w[isin] = fwd_adj[isin] / part.transform(lambda s: s.rolling(w252, min_periods=min252).max())
         h52_ff[isin] = high_52w[isin].groupby(epoch).ffill(limit=5)
-        sma_126[isin] = part.transform(lambda s: s.rolling(w126, min_periods=min126).mean()) / cum_sf[isin]
-        if share_break[isin].tail(min252 + 5).any():        # too few sessions since the change to rank it again
-            recent_change[str(isin)] = str(share_break.index[share_break[isin]][-1].date())
+        share_changes[str(isin)] = str(share_break.index[share_break[isin]][-1].date())
+        if int(fwd_adj[isin][epoch == epoch.iloc[-1]].notna().sum()) < min252:
+            too_new.add(str(isin))
 
     t_live = r_nom.index.max()
     data_lag = sessions_behind(t_live.date())[0] if is_live else 0
@@ -1031,35 +1028,35 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
     excluded_thin = 0
     filtered_pool: list[str] = []
     sectors_map: dict[str, str] = {}
+
+    def _screened_out(isin: str) -> str | None:
+        tkr_u = str(sec_df.at[isin, "ticker"] if isin in sec_df.index else isin).upper()
+        tv_r = tv_map.get(tkr_u, {})
+        ins_net = _f(ins_df.at[isin, "net_sh"]) if isin in ins_df.index else None
+        if exclude_insider_sell and ins_net is not None and ins_net < 0:
+            return "insider"
+        if exclude_thin_adv and float(mv60_ff.loc[t_live, isin]) / 1e6 < 2.0:
+            return "thin"
+        pe_val = _f(tv_r.get("price_earnings_ttm"))
+        roe_val = _f(tv_r.get("return_on_equity"))
+        if max_pe is not None and (pe_val is None or pe_val <= 0 or pe_val > max_pe):
+            return "value"
+        if min_roe is not None and (roe_val is None or roe_val < min_roe):
+            return "quality"
+        if shariah_only:
+            lake_st = pit_shariah_map.get(isin, "UNKNOWN")
+            if (lake_st if lake_st != "UNKNOWN" else _shariah_proxy(tv_r)[0] if tv_r else "UNKNOWN") != "PASS":
+                return "shariah"
+        return "excluded" if tkr_u in excl_set or isin.upper() in excl_set else None
+
     for isin in top75:
         tkr = str(sec_df.at[isin, "ticker"]) if isin in sec_df.index else isin
         tv_r = tv_map.get(tkr.upper(), {})
         sectors_map[isin] = sec_hint_map.get(isin) or (str(tv_r["sector"]) if tv_r.get("sector") else "Unclassified")
-        adv_m = float(mv60_ff.loc[t_live, isin]) / 1e6
-        ins_net = _f(ins_df.at[isin, "net_sh"]) if isin in ins_df.index else None
-        if exclude_insider_sell and ins_net is not None and ins_net < 0:
-            excluded_insider += 1
-            continue
-        if exclude_thin_adv and adv_m < 2.0:
-            excluded_thin += 1
-            continue
-        pe_val = _f(tv_r.get("price_earnings_ttm"))
-        roe_val = _f(tv_r.get("return_on_equity"))
-        if max_pe is not None and (pe_val is None or pe_val <= 0 or pe_val > max_pe):
-            continue
-        if min_roe is not None and (roe_val is None or roe_val < min_roe):
-            continue
-        if shariah_only:
-            lake_st = pit_shariah_map.get(isin, "UNKNOWN")
-            if lake_st == "PASS":
-                sh_eff = "PASS"
-            elif lake_st == "FAIL_LAKE":
-                sh_eff = "FAIL_LAKE"
-            else:
-                sh_eff = _shariah_proxy(tv_r)[0] if tv_r else "UNKNOWN"
-            if sh_eff != "PASS":
-                continue
-        if tkr.upper() in excl_set or isin.upper() in excl_set:
+        why = _screened_out(isin)
+        excluded_insider += why == "insider"
+        excluded_thin += why == "thin"
+        if why:
             continue
         filtered_pool.append(isin)
 
@@ -1382,7 +1379,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
             p_age = data_lag + max(0, t_live_idx - session_idx_map[pd.Timestamp(lb_ts)]) if lb_ts is not None and pd.Timestamp(lb_ts) in session_idx_map else 999
             ex_is_stale = p_age > max_price_age_sessions
             adv_val_e = float(mv60_ff.at[t_live, isin]) if (isin in mv60_ff.columns and pd.notna(mv60_ff.at[t_live, isin])) else 0.0
-            wait_change = isin in recent_change             # unrankable for now, which is not a reason to sell
+            wait_change = isin in too_new and _screened_out(isin) is None      # unrankable for now is not a reason to sell
             exit_sh = 0 if wait_change else cur_sh
             ex_liq_capped = False
             if eff_adv_cap_pct < 99.999 and adv_val_e > 0 and px_dec > Decimal("0"):
@@ -1635,11 +1632,12 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
                 row.current_weight_pct = round((row.current_shares * row.close / held_val_egp) * 100.0, 2)
             if row.unrealized_pnl_egp is not None:
                 tracker_unrl += row.unrealized_pnl_egp
-            if row.isin in recent_change:
-                risk_alerts.append(f"{row.ticker}: its share count changed on {recent_change[row.isin]} (bonus, rights or split, ratio unknown). "
+            if row.isin in too_new:
+                risk_alerts.append(f"{row.ticker}: its share count changed on {share_changes[row.isin]} (bonus, rights or split, ratio unknown). "
                                    "Check your shares and cost; the loss shown may not be real")
             elif row.unrealized_pnl_pct is not None and row.unrealized_pnl_pct <= stop_loss_pct:
-                risk_alerts.append(f"{row.ticker}: P&L {row.unrealized_pnl_pct:.1f}%")
+                changed = f" (its share count changed on {share_changes[row.isin]}; check your shares and cost)" if row.isin in share_changes else ""
+                risk_alerts.append(f"{row.ticker}: P&L {row.unrealized_pnl_pct:.1f}%{changed}")
             if 0 < row.pct_of_52w_high < dd_min_high_pct:
                 risk_alerts.append(f"{row.ticker}: -{round(100.0 - row.pct_of_52w_high, 1)}% off 52W high")
             if row.action == "EXIT":
@@ -1648,7 +1646,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
                 risk_alerts.append(f"{row.ticker}: net insider selling")
             if "EX_DIV" in row.flags and row.upcoming_event:
                 risk_alerts.append(f"{row.ticker}: upcoming {row.upcoming_event}")
-        if row.stale_blocked and row.price_age_sessions - data_lag > max_price_age_sessions:   # the rest is the OLD DATA alert
+        if row.stale_blocked and (data_lag <= max_price_age_sessions or row.price_age_sessions - data_lag > max_price_age_sessions):   # else OLD DATA says it
             risk_alerts.append(f"{row.ticker}: STALE_PRICE ({row.price_age_sessions} sessions old — BUYs blocked)")
 
     rebal_buy = float(rebal_buy_dec.quantize(Decimal("0.01")))
@@ -1802,7 +1800,8 @@ def alpha_backtest(
     if cached_bt is not None:
         return cached_bt
 
-    ret = pl.read_parquet(snap / "returns.parquet").select(["isin", "trade_date", "close", "split_factor", "dividend", "ret_nominal"]).with_columns(pl.col("trade_date").cast(pl.Date))
+    ret = pl.read_parquet(snap / "returns.parquet")
+    ret = ret.select("isin", pl.col("trade_date").cast(pl.Date), "close", "split_factor", "dividend", "ret_nominal", share_break_flag(ret.columns))
     con_schema = pl.read_parquet_schema(snap / "consensus.parquet")
     con_cols = ["isin", "trade_date", "volume", *(["open"] if "open" in con_schema else [])]
     con_pq = pl.read_parquet(snap / "consensus.parquet").select(con_cols).with_columns(pl.col("trade_date").cast(pl.Date))
@@ -2083,8 +2082,9 @@ def run_eod_refresh(
     state_holder: dict[str, Any] = {}
 
     def _prices_handler(dates: list[date], _ctx: dict[str, Any]) -> DomainTaskResult:
-        tv_path, tv_rows, _ = refresh_tradingview_json(enrich)
         now = datetime.now(timezone.utc)
+        append_missing_tv_sessions(h, enrich / "tv_snapshots", recorded_at=now)
+        tv_path, tv_rows, _ = refresh_tradingview_json(enrich)
         tv_eod = append_tv_eod_bars(h, tv_path, recorded_at=now)
         if tv_eod.get("skipped_intraday", 0) > 0 and tv_eod.get("matched_rows", 0) == 0:
             return DomainTaskResult(
@@ -2095,7 +2095,6 @@ def run_eod_refresh(
                 error=f"INTRADAY_SKIPPED:{tv_eod.get('session_date')}:before_close",
                 metadata={"tv_rows": int(tv_rows), "skipped_intraday": int(tv_eod["skipped_intraday"])},
             )
-        append_missing_tv_sessions(h, enrich / "tv_snapshots", recorded_at=now)
         snap = build_research_snapshot(h, knowledge_ts=datetime.now(timezone.utc))
         state_holder["tv_rows"] = tv_rows
         state_holder["tv_eod"] = tv_eod

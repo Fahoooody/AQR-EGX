@@ -134,7 +134,7 @@ def test_rebuild_is_idempotent_and_protected_home_refused(tmp_path):
     again = build_bars(home, collector_root=coll, recorded_at=NOW)
     assert all(b["created"] for b in first["batches"]) and {b["table"] for b in first["batches"]} == {"bars_raw", "securities"}
     assert not any(b["created"] for b in again["batches"])
-    assert [b["batch_id"] for b in first["batches"]] == [b["batch_id"] for b in again["batches"]]
+    assert [b["rows"] for b in again["batches"] if b["table"] == "bars_raw"] == [0]          # nothing new to store
     assert first["sources"]["EGX_OFFICIAL"]["rows"] == 1
     with pytest.raises(ValueError, match="may not be inside"):
         build_bars(ROOT / "data" / "lakehouse_test_home", collector_root=coll, recorded_at=NOW)

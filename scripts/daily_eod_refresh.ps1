@@ -37,6 +37,7 @@ function Send-Toast([string]$Title, [string]$Text, [bool]$Warn) {
 
 # A failed run must be heard: log line, desktop toast, and the phone or email channel when one is set up.
 function Send-Failure([string]$Text) {
+    $Text = $Text.Replace('"', "'")      # Windows PowerShell splits a native argument at a double quote
     Write-Warning $Text
     $title = "EGX nightly refresh FAILED"
     try {
@@ -191,6 +192,9 @@ if os.environ.get("EOD_SKIP_SNAPSHOT") != "1":
 
     def _run_step(dates, _ctx):
         global tv_matched
+        caught_up = append_missing_tv_sessions(lh, enrich / "tv_snapshots", recorded_at=datetime.now(timezone.utc))
+        if caught_up:
+            print(f"    Caught up on missed sessions: {', '.join(caught_up)}")
         tv_sess = None
         if tv_path.is_file():
             tv_res = append_tv_eod_bars(lh, tv_path, recorded_at=datetime.now(timezone.utc))
@@ -199,9 +203,6 @@ if os.environ.get("EOD_SKIP_SNAPSHOT") != "1":
             print(f"    TRADINGVIEW_EOD: session={tv_sess} matched={tv_matched} confidence={tv_res.get('confidence')} created={tv_res['created']}")
             if tv_res.get("skipped_intraday", 0) > 0 and tv_matched == 0:
                 return DomainTaskResult(status="FAILED", processed_dates=(), source="tradingview", error=f"INTRADAY_SKIPPED:{tv_sess}")
-        caught_up = append_missing_tv_sessions(lh, enrich / "tv_snapshots", recorded_at=datetime.now(timezone.utc))
-        if caught_up:
-            print(f"    Caught up on missed sessions: {', '.join(caught_up)}")
         snap_loc = build_research_snapshot(lh, knowledge_ts=datetime.now(timezone.utc))
         proc = (tv_sess,) if tv_sess else ((dates[-1].isoformat(),) if dates else ())
         return DomainTaskResult(
@@ -285,4 +286,7 @@ if (-not $NoNotify) {
         }
     }
 }
-if ($syncFailed) { exit 1 }     # the refresh ran, but the task must not look fully successful
+if ($syncFailed) {               # the refresh ran, but the task must not look fully successful
+    Send-Failure "The news and quote sync failed. Prices were refreshed."
+    exit 1
+}
