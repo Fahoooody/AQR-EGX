@@ -117,6 +117,8 @@ def check_select(con: duckdb.DuckDBPyConnection, sql: str) -> None:
         raise ValueError(f"query refused: {ast.get('error_message')}")
     nodes = list(_walk(ast))
     ctes = {e["key"].lower() for n in nodes for e in n.get("cte_map", {}).get("map", [])}
+    if any(not c.isidentifier() for c in ctes):     # a CTE named like a file would let the file itself be read elsewhere
+        raise ValueError("query refused: CTE names must be plain identifiers (files are not readable)")
     for n in nodes:
         if n.get("type") == "TABLE_FUNCTION":
             raise ValueError("query refused: table functions (read_csv, read_parquet, glob, ...) are not allowed")

@@ -7,9 +7,6 @@ import json
 import math
 import os
 from pathlib import Path
-import re
-import subprocess
-import sys
 from typing import Any
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -27,8 +24,6 @@ DEFAULT_AER_DIR = ROOT / "aer"
 DEFAULT_AER_DB = DEFAULT_AER_DIR / "data" / "aer.duckdb"
 DEFAULT_AER_HOLDINGS = DEFAULT_AER_DIR / "config" / "holdings.json"
 
-_SYNC_SUMMARY_RE = re.compile(r"quotes=(\d+)\s+news=(\d+)\s+events=(\d+)")
-_ORIG_SUBPROCESS_RUN = subprocess.run
 
 
 class AerQuoteRow(A.Model):
@@ -195,6 +190,7 @@ def _resolve_holdings(svc: ReadService, holdings_path: Path | None) -> AerHoldin
     fallback_portfolio, watchlist = _read_fallback_holdings(holdings_path) if holdings_path is not None else ([], [])
 
     aqr_tickers: list[str] = []
+    has_ledger = False
     try:
         from egxlab.ledger.book import read_audited_book
 
@@ -212,13 +208,14 @@ def _resolve_holdings(svc: ReadService, holdings_path: Path | None) -> AerHoldin
                 fallback_book=book,
             )
             aqr_tickers = [
-                t for t in (_canonical_ticker(k) for k in audited.get("positions", {}))
+                t for t in (_canonical_ticker(k) for k, held in audited.get("positions", {}).items() if held)
                 if t
             ]
+            has_ledger = bool(audited.get("has_ledger_events"))
     except Exception:  # noqa: BLE001 - missing home DB must degrade cleanly to fallback config
         pass
 
-    if aqr_tickers:
+    if aqr_tickers or has_ledger:                   # everything sold is an empty portfolio, not a reason to show the old list
         return AerHoldingsPayload(
             portfolio=aqr_tickers,
             watchlist=watchlist,
@@ -393,23 +390,13 @@ def aer_overview(
     )
 
 
-def _aer_python_executable(aer_dir: Path = DEFAULT_AER_DIR) -> str:
-    for candidate in (
-        aer_dir / ".venv" / "Scripts" / "python.exe",
-        aer_dir / ".venv" / "bin" / "python",
-    ):
-        if candidate.is_file():
-            return str(candidate)
-    return sys.executable
-
-
 def run_aer_sync(
     svc: ReadService,
     payload: AerSyncIn,
     *,
     aer_db_path: Path | None = None,
 ) -> A.Envelope[AerSyncResult]:
-    """Run unified live-feed synchronization (in-process unless subprocess.run is patched)."""
+    """Run unified live-feed synchronization in this process."""
     if svc.mode != "real":
         return A.Envelope[AerSyncResult](
             meta=svc.meta("RESEARCH"),
@@ -422,58 +409,6 @@ def run_aer_sync(
     eff_holdings = default_portfolio_path(settings=svc.settings, mode="real")
     maybe_migrate_legacy_portfolio(eff_holdings, mode="real", legacy_path=DEFAULT_AER_HOLDINGS)
     db_path = aer_db_path or default_aer_db_path(ROOT, mode=svc.mode, home_dir=svc.settings.home, migrate=True)
-
-    if subprocess.run is not _ORIG_SUBPROCESS_RUN:
-        aer_dir = DEFAULT_AER_DIR
-        cmd = [_aer_python_executable(aer_dir), "-m", "pipeline.sync"]
-        if payload.quotes_only:
-            cmd.append("--quotes-only")
-        elif payload.news_only:
-            cmd.append("--news-only")
-        elif payload.disclosures_only:
-            cmd.append("--disclosures-only")
-        if aer_db_path is not None:
-            cmd.extend(["--db", str(aer_db_path)])
-
-        try:
-            proc = subprocess.run(
-                cmd,
-                cwd=str(aer_dir),
-                capture_output=True,
-                text=True,
-                timeout=180,
-            )
-        except subprocess.TimeoutExpired:
-            return A.Envelope[AerSyncResult](
-                meta=svc.meta("RESEARCH"),
-                data=AerSyncResult(ok=False, message="Live sync timed out after 180 seconds."),
-            )
-        except OSError as exc:
-            return A.Envelope[AerSyncResult](
-                meta=svc.meta("RESEARCH"),
-                data=AerSyncResult(ok=False, message=f"Failed to start live sync: {exc}"),
-            )
-
-        if proc.returncode != 0:
-            err = (proc.stderr or proc.stdout or f"Exit code {proc.returncode}").strip()
-            return A.Envelope[AerSyncResult](
-                meta=svc.meta("RESEARCH"),
-                data=AerSyncResult(ok=False, message=err[-400:]),
-            )
-
-        lines = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
-        summary = lines[-1] if lines else "Live market sync completed."
-        m = _SYNC_SUMMARY_RE.search(summary)
-        return A.Envelope[AerSyncResult](
-            meta=svc.meta("RESEARCH"),
-            data=AerSyncResult(
-                ok=True,
-                message=summary,
-                quotes=int(m.group(1)) if m else 0,
-                news=int(m.group(2)) if m else 0,
-                events=int(m.group(3)) if m else 0,
-            ),
-        )
 
     try:
         stats = sync_all(
@@ -491,11 +426,12 @@ def run_aer_sync(
     q_cnt = int(stats.get("quotes", 0))
     n_cnt = int(stats.get("news", 0))
     e_cnt = int(stats.get("events", 0))
+    failed = stats.get("failed_sources") or []
     return A.Envelope[AerSyncResult](
         meta=svc.meta("RESEARCH"),
         data=AerSyncResult(
-            ok=True,
-            message=f"Live market sync complete: quotes={q_cnt} news={n_cnt} events={e_cnt}",
+            ok=not failed,
+            message=f"{'Live market sync incomplete, no answer from ' + ', '.join(failed) if failed else 'Live market sync complete'}: quotes={q_cnt} news={n_cnt} events={e_cnt}",
             quotes=q_cnt,
             news=n_cnt,
             events=e_cnt,

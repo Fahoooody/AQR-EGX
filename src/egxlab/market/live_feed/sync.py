@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import date, datetime, timezone
 import logging
 import os
@@ -145,6 +146,9 @@ def _is_official_event(notes: str) -> bool:
     return "official egx" in low or "pdf extraction" in low
 
 
+_VENDOR_AMOUNT_NOTE = "(amount from TradingView; the notice states no clear EGP amount)"
+
+
 def _upsert_events(
     con: duckdb.DuckDBPyConnection,
     events: list[refinery.DeterministicEvent],
@@ -163,24 +167,36 @@ def _upsert_events(
             deduped[key] = ev
 
     existing_rows = con.execute(
-        "SELECT event_id, ticker, event_type, event_date, notes FROM events WHERE ticker IS NOT NULL AND event_type IS NOT NULL"
+        "SELECT event_id, ticker, event_type, event_date, notes, amount_egp FROM events WHERE ticker IS NOT NULL AND event_type IS NOT NULL"
     ).fetchall()
-    existing_by_key: dict[tuple[str, str, str], list[tuple[str, bool]]] = {}
-    for eid, tkr, etype, edate, enotes in existing_rows:
+    existing_by_key: dict[tuple[str, str, str], list[tuple[str, bool, Any, bool]]] = {}
+    for eid, tkr, etype, edate, enotes, eamount in existing_rows:
         dt_s = edate.isoformat() if isinstance(edate, date) else str(edate or "")[:10]
         k = (str(tkr).upper().strip(), str(etype).upper().strip(), dt_s)
-        existing_by_key.setdefault(k, []).append((str(eid), _is_official_event(str(enotes or ""))))
+        existing_by_key.setdefault(k, []).append(
+            (str(eid), _is_official_event(str(enotes or "")), eamount, _VENDOR_AMOUNT_NOTE in str(enotes or "")))
 
     written = 0
     for key, ev in deduped.items():
         official_in = _is_official_event(ev.notes)
         existing_matches = existing_by_key.get(key, [])
-        if not official_in and any(is_off and eid != ev.event_id for eid, is_off in existing_matches):
+        if not official_in and any(is_off and eid != ev.event_id for eid, is_off, _, _ in existing_matches):
+            if ev.amount_egp is not None:           # a borrowed vendor amount follows the vendor's later revision
+                for eid in (e for e, _, _, kept in existing_matches if kept):
+                    con.execute("UPDATE events SET amount_egp = ? WHERE event_id = ?", [ev.amount_egp, eid])
             continue
         if official_in:
-            for old_eid, is_off in existing_matches:
-                if not is_off and old_eid != ev.event_id:
-                    con.execute("DELETE FROM events WHERE event_id = ?", [old_eid])
+            # the notice and its PDF describe one payment: keep one row, and never swap a known amount for a blank.
+            # "MARKET" rows have no known company, so two of them are not the same payment.
+            twins = [(e, off, amt) for e, off, amt, _ in existing_matches if e != ev.event_id and not (off and key[0] == "MARKET")]
+            if ev.amount_egp is None:
+                if any(off and amt is not None for _, off, amt in twins) or any(e == ev.event_id and kept for e, _, _, kept in existing_matches):
+                    continue
+                vendor = next((amt for _, _, amt in twins if amt is not None), None)
+                if vendor is not None:
+                    ev = replace(ev, amount_egp=vendor, notes=f"{ev.notes} {_VENDOR_AMOUNT_NOTE}")
+            for old_eid, _, _ in twins:
+                con.execute("DELETE FROM events WHERE event_id = ?", [old_eid])
 
         notes_val = f"{ev.notes} {notes_override}".strip() if notes_override else ev.notes
         con.execute(
@@ -226,9 +242,24 @@ def sync_quotes(con: duckdb.DuckDBPyConnection, *, raw_df: pd.DataFrame | None =
     return len(df)
 
 
+def _drop_moved_tv_events(
+    con: duckdb.DuckDBPyConnection, raw_df: pd.DataFrame, current: list[refinery.DeterministicEvent]
+) -> None:
+    """Remove a future vendor date the vendor no longer shows for a stock it still lists (the date was moved)."""
+    listed = sorted({refinery.canonicalize_ticker(str(t)) for t in raw_df["ticker"].tolist() if t}) if "ticker" in raw_df else []
+    if listed:
+        con.execute(
+            "DELETE FROM events WHERE notes LIKE 'Deterministic TradingView%' AND event_date >= ? "
+            "AND list_contains(?, ticker) AND NOT list_contains(?, event_id)",
+            [datetime.now(refinery.CAIRO_TZ).date(), listed, [e.event_id for e in current] or [""]],
+        )
+
+
 def sync_tv_dividend_events(con: duckdb.DuckDBPyConnection, *, raw_df: pd.DataFrame | None = None) -> int:
     raw = raw_df if raw_df is not None else radar.fetch_egx_quotes()
-    return _upsert_events(con, refinery.extract_tv_dividend_events(raw))
+    events = refinery.extract_tv_dividend_events(raw)
+    _drop_moved_tv_events(con, raw, events)
+    return _upsert_events(con, events)
 
 
 def _infer_fallback_ticker(
@@ -249,22 +280,55 @@ def _infer_fallback_ticker(
     return "MARKET"
 
 
+def _connect(db_path: Path, *, read_only: bool = False) -> duckdb.DuckDBPyConnection:
+    """Open the feed database, waiting a few seconds while the app or another job briefly holds it."""
+    for attempt in range(6):
+        try:
+            return duckdb.connect(str(db_path), read_only=read_only)
+        except duckdb.IOException:
+            if attempt == 5:
+                raise
+            time.sleep(1.0)
+    raise AssertionError("unreachable")
+
+
 def _fetch_ro_snapshot(db_path: Path) -> tuple[set[str], list[tuple[str, str]], dict[str, str], set[str]]:
+    """What is already stored. A database that exists but cannot be read stops the sync: treating it as empty would
+    re-classify and overwrite every stored article."""
     if not db_path.exists():
         return set(), [], {}, set()
-    try:
-        with duckdb.connect(str(db_path), read_only=True) as ro:
-            known = _known_tickers(ro)
-            qnames = [
-                (str(r[0]).strip().upper(), str(r[1] or "").strip())
-                for r in ro.execute("SELECT ticker, name FROM quotes").fetchall()
-                if r and r[0]
-            ]
-            news_map = {r[0]: r[1] for r in ro.execute("SELECT article_hash, takeaway FROM news").fetchall()}
-            seen_pdfs = {r[0] for r in ro.execute("SELECT pdf_sha256 FROM processed_pdfs").fetchall()}
-            return known, qnames, news_map, seen_pdfs
-    except Exception:
-        return set(), [], {}, set()
+
+    def rows(sql: str) -> list[tuple[Any, ...]]:
+        try:
+            return ro.execute(sql).fetchall()
+        except duckdb.CatalogException:             # a new database without this table yet
+            return []
+
+    with _connect(db_path, read_only=True) as ro:
+        quotes = rows("SELECT ticker, name FROM quotes WHERE ticker IS NOT NULL")
+        qnames = [(str(t).strip().upper(), str(n or "").strip()) for t, n in quotes if t]
+        news_map = dict(rows("SELECT article_hash, takeaway FROM news"))
+        seen_pdfs = {r[0] for r in rows("SELECT pdf_sha256 FROM processed_pdfs")}
+        return {t for t, _ in qnames}, qnames, news_map, seen_pdfs
+
+
+def _upsert_news(con: duckdb.DuckDBPyConnection, rows: list[dict[str, Any]]) -> None:
+    """Store articles; one that already carries an analysis is never replaced."""
+    for r in rows:
+        con.execute(
+            """
+            INSERT INTO news
+            (article_hash, published_at, source, ticker, headline, sentiment, is_material, takeaway, url)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (article_hash) DO UPDATE SET
+                published_at = excluded.published_at, source = excluded.source, ticker = excluded.ticker,
+                headline = excluded.headline, sentiment = excluded.sentiment, is_material = excluded.is_material,
+                takeaway = excluded.takeaway, url = excluded.url
+            WHERE news.takeaway IS NULL OR news.takeaway IN (?, ?)
+            """,
+            [r["article_hash"], r["published_at"], r["source"], r["ticker"], r["headline"],
+             r["sentiment"], r["is_material"], r["takeaway"], r["url"], OFFLINE_TAKEAWAY, PENDING_HYDROGEN_TAKEAWAY],
+        )
 
 
 def _prepare_news_stage(
@@ -312,10 +376,10 @@ def _prepare_news_stage(
         hint_ticker = refinery.canonicalize_ticker(item.ticker_hint) or None
         if hint_ticker and known and hint_ticker not in known:
             hint_ticker = None
-        if cls and cls.canonical_ticker:
-            ticker = cls.canonical_ticker
-        elif hint_ticker:
+        if hint_ticker:                             # the exchange's own code outranks the model's guess
             ticker = hint_ticker
+        elif cls and cls.canonical_ticker:
+            ticker = cls.canonical_ticker
         else:
             ticker = _infer_fallback_ticker(item.headline, item.body_text, known, qnames)
 
@@ -355,16 +419,7 @@ def sync_news(
         if r and r[0]
     ]
     rows_out = _prepare_news_stage(discovered, known, qnames, existing_map, llm_client=llm_client)
-    for r in rows_out:
-        con.execute(
-            """
-            INSERT OR REPLACE INTO news
-            (article_hash, published_at, source, ticker, headline, sentiment, is_material, takeaway, url)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            [r["article_hash"], r["published_at"], r["source"], r["ticker"], r["headline"],
-             r["sentiment"], r["is_material"], r["takeaway"], r["url"]],
-        )
+    _upsert_news(con, rows_out)
     return len(rows_out)
 
 
@@ -389,10 +444,15 @@ def _prepare_disclosures_stage(
             continue
         local_seen.add(sha)
 
-        summary = hydrogen_brain.summarize_disclosure_pdf(raw_bytes, known, client=llm_client)
+        try:
+            has_text = bool(refinery._extract_pdf_text_chunks(raw_bytes).strip())
+            summary = hydrogen_brain.summarize_disclosure_pdf(raw_bytes, known, client=llm_client)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Disclosure PDF %s could not be opened: %s", sha[:12], exc)
+            has_text, summary = False, None         # a damaged file is not worth a model call
         fallback_ticker = (
-            (summary.canonical_ticker if summary else None)
-            or refinery.canonicalize_ticker(link.ticker_hint)
+            refinery.canonicalize_ticker(link.ticker_hint)      # the exchange's own code outranks the model's guess
+            or (summary.canonical_ticker if summary else None)
             or None
         )
         fallback_company = (summary.company_name if summary else None) or link.title
@@ -405,6 +465,9 @@ def _prepare_disclosures_stage(
         qual_note = summary.qualitative_notes if summary and summary.qualitative_notes else None
         if parsed_events:
             parsed_batches.append((parsed_events, qual_note))
+        if not (has_text or summary or parsed_events):      # nobody has read it yet: leave it for a later run
+            log.warning("Disclosure PDF %s was not read; it will be tried again.", sha[:12])
+            continue
         processed.append((sha, link.url, datetime.now(timezone.utc).astimezone(refinery.CAIRO_TZ)))
     return processed, parsed_batches
 
@@ -472,7 +535,7 @@ def sync_all(
     quotes_only: bool = False,
     news_only: bool = False,
     disclosures_only: bool = False,
-) -> dict[str, int]:
+) -> dict[str, Any]:
     """Run lock-free acquisition/LLM first, then commit atomically in a single RW transaction."""
     resolved_db = Path(db_path)
     resolved_db.parent.mkdir(parents=True, exist_ok=True)
@@ -527,27 +590,23 @@ def sync_all(
                 loaded.append((local_link, local_bytes))
         processed_pdfs, pdf_event_batches = _prepare_disclosures_stage(loaded, known, seen_pdfs, pdf_dir=pdf_dir)
 
+    failed = list(radar.unreachable_sources()) if not quotes_only else []
+    if (run_all or quotes_only) and raw_df.empty:
+        failed.insert(0, "TradingView quotes")
+
     # Phase 3: Atomic RW batch upsert
-    counts = {"quotes": 0, "events": 0, "news": 0}
+    counts: dict[str, Any] = {"quotes": 0, "events": 0, "news": 0, "failed_sources": failed}
     with _aer_write_lock(resolved_db):
-        with duckdb.connect(str(resolved_db)) as con:
+        with _connect(resolved_db) as con:
             init_schema(con)
             con.execute("BEGIN TRANSACTION")
             try:
                 if run_all or quotes_only:
                     counts["quotes"] = sync_quotes(con, raw_df=raw_df)
+                    _drop_moved_tv_events(con, raw_df, tv_events)
                     counts["events"] += _upsert_events(con, tv_events)
                 if run_all or news_only:
-                    for r in news_rows:
-                        con.execute(
-                            """
-                            INSERT OR REPLACE INTO news
-                            (article_hash, published_at, source, ticker, headline, sentiment, is_material, takeaway, url)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                            """,
-                            [r["article_hash"], r["published_at"], r["source"], r["ticker"], r["headline"],
-                             r["sentiment"], r["is_material"], r["takeaway"], r["url"]],
-                        )
+                    _upsert_news(con, news_rows)
                     counts["news"] = len(news_rows)
                 if run_all or disclosures_only:
                     counts["events"] += _upsert_events(con, egx_events)
@@ -570,19 +629,26 @@ def sync_all(
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
     ap = argparse.ArgumentParser(description="Synchronize live EGX market feed into DuckDB.")
-    ap.add_argument("--db", type=Path, default=DEFAULT_DB_PATH)
+    ap.add_argument("--db", type=Path)
+    ap.add_argument("--home", type=Path, help="the app's home folder: write the feed database the app itself reads")
     ap.add_argument("--pdf-dir", type=Path, default=DEFAULT_PDF_DIR)
     ap.add_argument("--quotes-only", action="store_true")
     ap.add_argument("--news-only", action="store_true")
     ap.add_argument("--disclosures-only", action="store_true")
     args = ap.parse_args(argv)
+    db_path = args.db or (
+        default_aer_db_path(mode="real", home_dir=args.home, migrate=True) if args.home else DEFAULT_DB_PATH
+    )
     stats = sync_all(
-        db_path=args.db,
+        db_path=db_path,
         pdf_dir=args.pdf_dir,
         quotes_only=args.quotes_only,
         news_only=args.news_only,
         disclosures_only=args.disclosures_only,
     )
+    if stats["failed_sources"]:
+        print(f"Live feed sync INCOMPLETE, no answer from {', '.join(stats['failed_sources'])}: {stats}")
+        return 1
     print(f"Live feed sync complete: {stats}")
     return 0
 

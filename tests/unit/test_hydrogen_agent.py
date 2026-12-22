@@ -76,6 +76,7 @@ def test_hydrogen_status_csrf_and_local_command_fallback(tmp_path, monkeypatch):
 
 def test_hydrogen_gemini_interactions_multiturn_tool_loop_and_no_key_leak(tmp_path, monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", SECRET_SAMPLE)
+    monkeypatch.setenv("EGXLAB_HYDROGEN_STORE_INTERACTIONS", "1")
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     client, app, _st = _make_demo_client(tmp_path)
 
@@ -400,6 +401,7 @@ def test_hydrogen_all_fixed_tools_and_quant_run_against_real_schemas(tmp_path, m
 
 
 def test_hydrogen_mid_loop_error_preserves_session_previous_interaction_id(tmp_path, monkeypatch):
+    monkeypatch.setenv("EGXLAB_HYDROGEN_STORE_INTERACTIONS", "1")
     monkeypatch.setenv("GEMINI_API_KEY", SECRET_SAMPLE)
     client, app, _ = _make_demo_client(tmp_path / "miderr")
     turn_calls: list[dict] = []

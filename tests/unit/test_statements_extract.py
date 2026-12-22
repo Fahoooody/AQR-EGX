@@ -56,7 +56,8 @@ def test_english_statement_units_negatives_identity_and_assumed_availability(tmp
     a = val(df, "total_assets", date(2023, 12, 31))
     assert (a.value, a.unit_multiplier, a.period_type, a.statement, a.currency, a.page) == (Decimal(1000), 1000, "FY", "BS", "EGP", 1)
     assert a.check_status == "IDENTITY_CHECKED" and a["isin"] == "EG0001" and a.ticker == "ABCD"
-    assert val(df, "total_assets", date(2022, 12, 31)).value == Decimal(900)
+    prior = val(df, "total_assets", date(2022, 12, 31))
+    assert prior.value == Decimal(900) and prior.available_at == a.available_at    # T-156: public when this filing was, not a year before
     assert val(df, "net_income", date(2023, 12, 31)).value == Decimal(-150)  # parentheses
     assert val(df, "net_income", date(2023, 12, 31)).check_status == "PERIOD_IDENTITY_CHECKED"
     assert "Total assets" in a.source_label and len(a.document_sha256) == 64

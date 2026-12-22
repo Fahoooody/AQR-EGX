@@ -292,8 +292,8 @@ def test_hydrogen_keeps_private_portfolio_and_ledger_local_by_default(tmp_path: 
     assert "get_portfolio_and_ledger" not in declared_names
     assert "get_reports_and_overview" not in declared_names
     assert "list_quant_engines" in declared_names
-    assert all(step["is_error"] is True for step in seen_payloads[1]["input"])
-    assert all("local-only by default" in step["result"] for step in seen_payloads[1]["input"])
+    results = [s for s in seen_payloads[1]["input"] if s["type"] == "function_result"]
+    assert results and all(s["is_error"] is True and "local-only by default" in s["result"][0]["text"] for s in results)
 
     # 3. Explicit opt-in exposes tools to Gemini cleanly, using stateless full-history turn payloads (store=False)
     monkeypatch.setenv("EGXLAB_HYDROGEN_ALLOW_PRIVATE_CLOUD", "1")

@@ -5,6 +5,7 @@ param(
     [string]$EodhdRoot = "C:\Users\mofah\AppData\Local\AQR Lab\research\EODHD",
     [string]$ExpansionRoot = "C:\Users\mofah\Documents\ChatGPT\AQR\outputs\egx_data_expansion",
     [string]$EnrichmentHome = "C:\Users\mofah\Documents\ChatGPT\AQR\outputs\enrichment_v1",
+    [string]$AppHome,       # default: HOME_DIR in the installed app's launch.env, so this job and the app share one home
     [string]$PythonExe = "C:\Users\mofah\AppData\Local\egx-py312\Scripts\python.exe",
     [switch]$SkipAer,
     [switch]$SkipTv,
@@ -14,10 +15,25 @@ param(
     [switch]$NoPush
 )
 # Daily EOD research refresh pipeline (RESEARCH_ONLY):
-#   1. Sync AER quotes, Mubasher news, and EGX bulletins/dividends into aer/data/aer.duckdb
+#   1. Sync AER quotes, Mubasher news, and EGX bulletins/dividends into the app home's aer.duckdb
 #   2. Refresh TradingView Egypt scanner + BS/CF fields & append full-universe TRADINGVIEW_EOD bars to lakehouse_v2
 #   3. Rebuild lakehouse_v2 collector/EODHD bars (append-only) + materialize fresh research snapshot + Daily Action Brief
 $ErrorActionPreference = "Stop"
+
+if (-not $AppHome) {
+    $launchEnv = Join-Path $env:LOCALAPPDATA "AQR Lab\launch.env"
+    if (Test-Path -LiteralPath $launchEnv) {
+        $launchLines = Get-Content -LiteralPath $launchEnv -Encoding UTF8
+        if ($launchLines -contains "MODE=real") {
+            $AppHome = [string](@($launchLines | Where-Object { $_ -like "HOME_DIR=*" }) | Select-Object -First 1)
+            $AppHome = $AppHome -replace "^HOME_DIR=", ""
+        }
+    }
+}
+if (-not $AppHome -or -not (Test-Path -LiteralPath $AppHome -PathType Container)) {
+    throw "The app's home folder was not found ('$AppHome'). Pass -AppHome <folder>."
+}
+$syncFailed = $false
 
 if (-not $SkipAer) {
     $srcDir = Join-Path $ProjectRoot "src"
@@ -28,8 +44,8 @@ if (-not $SkipAer) {
         $prevPyPath = $env:PYTHONPATH
         $env:PYTHONPATH = $srcDir
         try {
-            & $syncPy -m egxlab.market.live_feed.sync
-            if ($LASTEXITCODE -ne 0) { Write-Warning "Live feed sync exited with code $LASTEXITCODE; continuing." }
+            & $syncPy -m egxlab.market.live_feed.sync --home $AppHome
+            if ($LASTEXITCODE -ne 0) { $syncFailed = $true; Write-Warning "Live feed sync exited with code $LASTEXITCODE; continuing." }
         } finally {
             if ($null -eq $prevPyPath) { Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue }
             else { $env:PYTHONPATH = $prevPyPath }
@@ -129,7 +145,7 @@ if os.environ.get("EOD_SKIP_SNAPSHOT") != "1":
     coord = UnifiedRefreshCoordinator(enrich / "unified_refresh")
 
     def _run_step(dates, _ctx):
-        nonlocal tv_matched
+        global tv_matched
         tv_sess = None
         if tv_path.is_file():
             tv_res = append_tv_eod_bars(lh, tv_path, recorded_at=datetime.now(timezone.utc))
@@ -158,7 +174,7 @@ if os.environ.get("EOD_SKIP_SNAPSHOT") != "1":
         raise RuntimeError(f"Unified refresh prices step failed: {cyc['domains'].get('prices')}")
     lkg_info = coord.recover_last_known_good()["lkg_snapshot"] or {}
     snap = {"snapshot_id": lkg_info.get("snapshot_id", ""), "row_counts": cyc.get("domains", {}).get("prices", {})}
-    brief = LAKE.generate_daily_brief(enrichment_home=enrich)
+    brief = LAKE.home_daily_brief(pathlib.Path(os.environ["EOD_APP_HOME"]), enrichment_home=enrich)
     dt = time.perf_counter() - t0
     print(f"    Snapshot {snap['snapshot_id']} ready in {dt:.2f}s ({snap['row_counts']})")
     print(f"    Live regime ({brief.as_of_date}): {brief.regime_note} | dist={brief.regime_bm_sma_dist_pct}% | brief={brief.file_path}")
@@ -186,6 +202,7 @@ if os.environ.get("EOD_SKIP_SNAPSHOT") != "1":
 '@
 
 $env:EOD_PROJECT_ROOT = $ProjectRoot
+$env:EOD_APP_HOME = $AppHome
 $env:EOD_LAKEHOUSE_HOME = $LakehouseHome
 $env:EOD_COLLECTOR_ROOT = $CollectorRoot
 $env:EOD_EODHD_ROOT = $EodhdRoot
@@ -206,6 +223,7 @@ if (-not $NoNotify) {
             $sum = Get-Content -LiteralPath $sumFile -Raw | ConvertFrom-Json
             $title = "EGX Quant Lab EOD ($($sum.as_of_date))"
             $alertTxt = if ($sum.risk_alerts_count -gt 0) { "$($sum.risk_alerts_count) risk alert(s): $($sum.first_alert)" } else { "0 held risk alerts" }
+            if ($syncFailed) { $alertTxt = "News/quote sync incomplete. $alertTxt" }
             $msg = "$($sum.regime_note) (SMA $($sum.dist_pct)%)`n$alertTxt ($($sum.elapsed_s)s)"
             Add-Type -AssemblyName System.Windows.Forms
             Add-Type -AssemblyName System.Drawing
@@ -220,3 +238,4 @@ if (-not $NoNotify) {
         }
     }
 }
+if ($syncFailed) { exit 1 }     # the refresh ran, but the task must not look fully successful

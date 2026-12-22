@@ -383,6 +383,11 @@ def run_causal_alpha_replay(
         else pd.DataFrame(1.0, index=close.index, columns=close.columns)
     )
     sf_clean = split_f.fillna(1.0).where(lambda x: x > 0.0, 1.0)
+    div_ps = (
+        pdf.pivot(index="trade_date", columns="isin", values="dividend").sort_index().fillna(0.0)
+        if "dividend" in pdf.columns
+        else pd.DataFrame(0.0, index=close.index, columns=close.columns)
+    )
     cum_sf = sf_clean.cumprod(axis=0)
     fwd_adj = close * cum_sf
 
@@ -515,6 +520,7 @@ def run_causal_alpha_replay(
     missing_fx_months = 0
     missing_gold_months = 0
     missing_tbill_months = 0
+    unexplained_jumps = 0
     warnings: list[str] = []
 
     first_t0: pd.Timestamp | None = None
@@ -662,6 +668,34 @@ def run_causal_alpha_replay(
             eq_mv += Decimal(sh) * px_d
         return cash_settled + sum(unsettled.values(), ZERO) + tbill_bal + gold_bal + eq_mv
 
+    def _apply_corporate_actions(s_ts: pd.Timestamp) -> None:
+        """Held shares follow splits and earn dividends on the first bar on or after the ex-date, before any order.
+        The benchmark's returns include both. shortcut: the dividend is spendable on the ex-date, not on its later payment date."""
+        nonlocal cash_settled, unexplained_jumps
+        for isin in list(positions):
+            c_val = close.at[s_ts, isin]
+            if pd.isna(c_val) or float(c_val) <= 0:
+                continue
+            factor, div = float(sf_clean.at[s_ts, isin]), float(div_ps.at[s_ts, isin])
+            r_t = r_nom.at[s_ts, isin]
+            if factor != 1.0 and div > 0.0 and not pd.isna(r_t):
+                # The feed sums the dividends; the recorded return knows which ones came before the split, per old share.
+                prev_c = close[isin].loc[:s_ts].dropna().iloc[-2]
+                per_old = max(0.0, float(prev_c) * (1.0 + float(r_t)) - float(c_val) * factor)
+                cash_settled += (Decimal(positions[isin]) * _d(per_old)).quantize(CENT)
+                div = 0.0
+            if factor != 1.0:
+                new_sh = Decimal(positions[isin]) * _d(factor)
+                whole = int(new_sh.to_integral_value(rounding=ROUND_FLOOR))
+                cash_settled += ((new_sh - whole) * _d(c_val)).quantize(CENT)       # fraction paid out at the close
+                positions[isin] = whole
+            if div > 0.0:
+                cash_settled += (Decimal(positions[isin]) * _d(div)).quantize(CENT)
+            if pd.isna(r_nom.at[s_ts, isin]):
+                unexplained_jumps += 1
+            if positions[isin] <= 0:
+                positions.pop(isin)
+
     for i, t0 in enumerate(reb_dates):
         t1 = reb_dates[i + 1] if i + 1 < len(reb_dates) else dates.max()
         if t1 <= t0:
@@ -684,6 +718,8 @@ def run_causal_alpha_replay(
         )
         top75 = med_val_60.loc[t0].where(elig).dropna().nlargest(75).index
         if len(top75) == 0:
+            for s_ts in dates[(dates > t0) & (dates <= t1)]:
+                _apply_corporate_actions(s_ts)
             continue
 
         if first_t0 is None:
@@ -813,6 +849,13 @@ def run_causal_alpha_replay(
             settled_keys = [k for k in unsettled if k <= s_idx]
             for k in settled_keys:
                 cash_settled += unsettled.pop(k)
+
+            held_before = dict(positions)
+            _apply_corporate_actions(s_ts)
+            for filled in (ord_sell_cum_sh, ord_buy_cum_sh):            # part-filled orders continue in new shares
+                for isin in filled:
+                    if held_before.get(isin):
+                        filled[isin] = int(filled[isin] * float(sf_clean.at[s_ts, isin]))
 
             # 2. Execute SELL / trim orders first on session s (t > t0)
             for isin in list(positions.keys()):
@@ -1098,6 +1141,8 @@ def run_causal_alpha_replay(
         warnings.append(f"Gold 21K series missing for {missing_gold_months} month(s); gold sleeve stayed unremunerated (never substituted with T-bill).")
     if missing_tbill_months > 0:
         warnings.append(f"T-Bill yield missing for {missing_tbill_months} month(s); excess Sharpe uses 0% risk-free rate for missing months.")
+    if unexplained_jumps > 0:
+        warnings.append(f"{unexplained_jumps} price jump(s) on held shares have no recorded split or dividend; they count in the strategy but not in the benchmark.")
     if unfilled_orders > 0:
         warnings.append(f"{unfilled_orders} order(s) expired unfilled due to suspension or missing volume.")
 

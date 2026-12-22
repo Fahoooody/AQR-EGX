@@ -10,12 +10,11 @@ from dated portfolio tracker events and lakehouse snapshots. Clearly distinguish
 """
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from bisect import bisect_left
+from datetime import date, datetime
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Mapping, Sequence
 from zoneinfo import ZoneInfo
-
-import pandas as pd
 
 from egxlab.api import contracts as A
 
@@ -52,6 +51,42 @@ def _event_date(ts_str: str | None) -> date | None:
         return None
 
 
+def _cash_delta(tr: A.TrackerFill) -> Decimal:
+    """Signed cash effect of one journal row, net of fees."""
+    side, px, fee = str(tr.side).upper(), _dec(tr.price), _dec(tr.fees)
+    notional = Decimal(int(tr.shares or 0)) * px
+    if side == "BUY":
+        return -(notional + fee)
+    if side == "SELL":
+        return notional - fee
+    if side == "SPLIT":
+        return ZERO
+    if tr.cash_delta is not None:
+        return _dec(tr.cash_delta)
+    return -(px + fee) if side == "WITHDRAWAL" else px - fee
+
+
+def _opening_holdings(sp: A.ScannerPortfolioOut, dated_events: Sequence[tuple[date, int, A.TrackerFill]],
+                      ) -> tuple[dict[str, int], dict[str, Decimal], bool]:
+    """Undo the journal from today's positions: (shares, cost basis) held before its first entry, and whether the
+    saved positions hold at least what the journal says."""
+    qty = {t: Decimal(q) for t, q in sp.positions.items()}
+    basis = {t: q * _dec(sp.avg_costs.get(t)) for t, q in qty.items()}
+    for _ed, _idx, tr in reversed(dated_events):
+        side, tkr, q, px = str(tr.side).upper(), str(tr.ticker).strip().upper(), Decimal(int(tr.shares or 0)), _dec(tr.price)
+        if side == "BUY":
+            qty[tkr] = qty.get(tkr, ZERO) - q
+            basis[tkr] = basis.get(tkr, ZERO) + _cash_delta(tr)
+        elif side == "SELL":
+            qty[tkr] = qty.get(tkr, ZERO) + q
+            basis[tkr] = basis.get(tkr, ZERO) + _cash_delta(tr) - _dec(tr.realized_pnl)
+        elif side == "SPLIT" and px > ZERO:
+            qty[tkr] = qty.get(tkr, ZERO) / px
+    shares = {t: int(q.to_integral_value()) for t, q in qty.items()}
+    opening = {t: q for t, q in shares.items() if q > 0}
+    return opening, {t: basis[t] for t in opening}, all(q >= 0 for q in shares.values())
+
+
 def reconstruct_tracker_performance(
     *,
     sp: A.ScannerPortfolioOut,
@@ -60,7 +95,6 @@ def reconstruct_tracker_performance(
     closes_by_date: Mapping[date, Mapping[str, Decimal]],
     bm_returns_by_date: Mapping[date, Decimal],
     latest_closes: Mapping[str, Decimal],
-    corporate_actions: Sequence[Mapping[str, object]] = (),
 ) -> tuple[list[A.TrackerEquityPoint], dict[str, object]]:
     """Reconstruct dated NAV curve, TWRR, net contributions, dividends, and explicit performance basis.
 
@@ -71,7 +105,6 @@ def reconstruct_tracker_performance(
         closes_by_date: Market close prices keyed by ``trade_date -> ticker -> Decimal``.
         bm_returns_by_date: Daily benchmark simple returns keyed by ``trade_date -> Decimal``.
         latest_closes: Most recent known close per ticker.
-        corporate_actions: Optional dated corporate action events (``{"date", "ticker", "kind", "factor" | "cash_per_share"}``).
     """
     dated_events: list[tuple[date, int, A.TrackerFill]] = []
     undated_count = 0
@@ -82,133 +115,44 @@ def reconstruct_tracker_performance(
         else:
             dated_events.append((ed, idx, tr))
 
-    ca_applied: list[str] = []
     # Check whether we have genuine chronological dated history covering the portfolio
     has_dated_history = len(dated_events) > 0 and undated_count == 0
     sorted_dates = sorted(set(dates))
 
     if has_dated_history and sorted_dates:
         dated_events.sort(key=lambda x: (x[0], x[1]))
-        first_tx_date = dated_events[0][0]
+        first_tx_date, last_tx_date = dated_events[0][0], dated_events[-1][0]
         sim_dates = [d for d in sorted_dates if d >= first_tx_date]
-        synthetic_inception_point = False
-        if not sim_dates:
-            sim_dates = [first_tx_date]
-            synthetic_inception_point = True
+        # Events after the last price session still count: they get one closing point at the last known prices.
+        after_last_bar = not sim_dates or last_tx_date > sim_dates[-1]
+        if after_last_bar:
+            sim_dates.append(last_tx_date)
 
-        # Compute net cash flow ledger impact backward from current cash or forward from initial events.
-        # Determine starting cash before first_tx_date by inferring residual cash after applying all dated events:
-        sim_pos: dict[str, int] = {}
-        sim_cost_basis: dict[str, Decimal] = {}
+        # An event dated on a day without prices (weekend, holiday) counts on the next session.
+        events_by_day: dict[date, list[A.TrackerFill]] = {}
         net_flow_cash = ZERO
         net_contributions = ZERO
-        dividends_received = ZERO
-        realized_acc = ZERO
-        events_by_day: dict[date, list[A.TrackerFill]] = {}
-
         for ed, _idx, tr in dated_events:
-            events_by_day.setdefault(ed, []).append(tr)
-            side = str(tr.side).upper()
-            tkr = str(tr.ticker).strip().upper()
-            q = Decimal(int(tr.shares or 0))
-            px = _dec(tr.price)
-            fee = _dec(tr.fees)
-            if side == "BUY":
-                delta = -(q * px + fee)
-                net_flow_cash += delta
-                prev_q = sim_pos.get(tkr, 0)
-                prev_b = sim_cost_basis.get(tkr, ZERO)
-                sim_pos[tkr] = prev_q + int(q)
-                sim_cost_basis[tkr] = prev_b + (q * px + fee)
-            elif side == "SELL":
-                delta = q * px - fee
-                net_flow_cash += delta
-                prev_q = sim_pos.get(tkr, 0)
-                if prev_q > 0 and tkr in sim_cost_basis:
-                    removed = sim_cost_basis[tkr] * q / Decimal(prev_q) if int(q) < prev_q else sim_cost_basis[tkr]
-                    sim_cost_basis[tkr] = max(ZERO, sim_cost_basis[tkr] - removed)
-                    realized_acc += delta - removed
-                new_q = max(0, prev_q - int(q))
-                if new_q > 0:
-                    sim_pos[tkr] = new_q
-                else:
-                    sim_pos.pop(tkr, None)
-                    sim_cost_basis.pop(tkr, None)
-            elif side == "DEPOSIT":
-                delta = _dec(tr.cash_delta if tr.cash_delta is not None else px - fee)
-                net_flow_cash += delta
+            events_by_day.setdefault(sim_dates[bisect_left(sim_dates, ed)], []).append(tr)
+            delta = _cash_delta(tr)
+            net_flow_cash += delta
+            if str(tr.side).upper() in ("DEPOSIT", "WITHDRAWAL"):
                 net_contributions += delta
-            elif side == "WITHDRAWAL":
-                delta = _dec(tr.cash_delta if tr.cash_delta is not None else -(px + fee))
-                net_flow_cash += delta
-                net_contributions += delta
-            elif side == "DIVIDEND":
-                delta = _dec(tr.cash_delta if tr.cash_delta is not None else px - fee)
-                net_flow_cash += delta
-                dividends_received += delta
-            elif side == "SPLIT":
-                prev_q = sim_pos.get(tkr, 0)
-                if prev_q > 0 and px > ZERO:
-                    sim_pos[tkr] = int((Decimal(prev_q) * px).to_integral_value())
 
-        # Any cash required before the first SELL/DIVIDEND/WITHDRAWAL or remaining from initial cash funding
+        # Cash and shares the journal does not explain were there before its first entry.
         initial_cash = max(ZERO, _dec(sp.cash_egp) - net_flow_cash)
-        net_contributions += initial_cash
+        cur_pos, cur_basis, reconciled = _opening_holdings(sp, dated_events)
+        no_cost = sorted(t for t in cur_pos if cur_basis.get(t, ZERO) <= ZERO)
+        for tkr in no_cost:                             # flat at the first known price until that date, so no gain is invented
+            px0 = next((closes_by_date[d][tkr] for d in sim_dates if tkr in closes_by_date.get(d, {})), latest_closes.get(tkr, ZERO))
+            cur_basis[tkr] = Decimal(cur_pos[tkr]) * px0
+        opening_tickers = sorted(cur_pos)
+        net_contributions += initial_cash + sum(cur_basis.values(), ZERO)
 
-        # Build CA map by date (only dates where not already represented cleanly in trades)
-        ca_by_day: dict[date, list[Mapping[str, object]]] = {}
-        existing_ca_keys = {(ed, str(tr.ticker).upper(), str(tr.side).upper()) for ed, _, tr in dated_events}
-        for ca in corporate_actions:
-            cd_raw = ca.get("date") or ca.get("ex_date")
-            cd = cd_raw if isinstance(cd_raw, date) else _event_date(str(cd_raw or ""))
-            if cd is not None and cd >= first_tx_date:
-                ca_by_day.setdefault(cd, []).append(ca)
-
-        cur_pos: dict[str, int] = {}
-        cur_basis: dict[str, Decimal] = {}
         cur_cash = initial_cash
         cur_realized = ZERO
         cur_dividends = ZERO
         last_seen_px: dict[str, Decimal] = {}
-
-        # Consume any pre-sim_dates[0] events first
-        for ed, list_evs in sorted(events_by_day.items()):
-            if ed < sim_dates[0]:
-                for tr in list_evs:
-                    side = str(tr.side).upper()
-                    tkr = str(tr.ticker).strip().upper()
-                    q = Decimal(int(tr.shares or 0))
-                    px = _dec(tr.price)
-                    fee = _dec(tr.fees)
-                    if side == "BUY":
-                        cur_cash -= q * px + fee
-                        cur_pos[tkr] = cur_pos.get(tkr, 0) + int(q)
-                        cur_basis[tkr] = cur_basis.get(tkr, ZERO) + (q * px + fee)
-                        last_seen_px[tkr] = px
-                    elif side == "SELL":
-                        cur_cash += q * px - fee
-                        prev_q = cur_pos.get(tkr, 0)
-                        if prev_q > 0 and tkr in cur_basis:
-                            removed = cur_basis[tkr] * q / Decimal(prev_q) if int(q) < prev_q else cur_basis[tkr]
-                            cur_basis[tkr] = max(ZERO, cur_basis[tkr] - removed)
-                            cur_realized += (q * px - fee) - removed
-                        cur_pos[tkr] = max(0, prev_q - int(q))
-                        if cur_pos[tkr] == 0:
-                            cur_pos.pop(tkr, None)
-                            cur_basis.pop(tkr, None)
-                        last_seen_px[tkr] = px
-                    elif side == "DEPOSIT":
-                        cur_cash += _dec(tr.cash_delta if tr.cash_delta is not None else px - fee)
-                    elif side == "WITHDRAWAL":
-                        cur_cash += _dec(tr.cash_delta if tr.cash_delta is not None else -(px + fee))
-                    elif side == "DIVIDEND":
-                        d_amt = _dec(tr.cash_delta if tr.cash_delta is not None else px - fee)
-                        cur_cash += d_amt
-                        cur_dividends += d_amt
-                    elif side == "SPLIT" and cur_pos.get(tkr, 0) > 0 and px > ZERO:
-                        cur_pos[tkr] = int((Decimal(cur_pos[tkr]) * px).to_integral_value())
-                        if tkr in last_seen_px:
-                            last_seen_px[tkr] = last_seen_px[tkr] / px
 
         curve: list[A.TrackerEquityPoint] = []
         twrr_factor = ONE
@@ -224,86 +168,47 @@ def reconstruct_tracker_performance(
 
             day_inflow = ZERO
             day_outflow = ZERO
-            # Note: events occurring AFTER synthetic_inception_point (not applicable since d_i == first_tx_date,
-            # except when future events exist after first_tx_date beyond snapshot window, skip future events)
             for tr in events_by_day.get(d_i, []):
                 side = str(tr.side).upper()
                 tkr = str(tr.ticker).strip().upper()
-                q = Decimal(int(tr.shares or 0))
+                q = int(tr.shares or 0)
                 px = _dec(tr.price)
-                fee = _dec(tr.fees)
+                delta = _cash_delta(tr)
+                cur_cash += delta
                 if side == "BUY":
-                    cur_cash -= q * px + fee
-                    cur_pos[tkr] = cur_pos.get(tkr, 0) + int(q)
-                    cur_basis[tkr] = cur_basis.get(tkr, ZERO) + (q * px + fee)
+                    cur_pos[tkr] = cur_pos.get(tkr, 0) + q
+                    cur_basis[tkr] = cur_basis.get(tkr, ZERO) - delta
                     last_seen_px.setdefault(tkr, px)
                 elif side == "SELL":
-                    cur_cash += q * px - fee
                     prev_q = cur_pos.get(tkr, 0)
                     if prev_q > 0 and tkr in cur_basis:
-                        removed = cur_basis[tkr] * q / Decimal(prev_q) if int(q) < prev_q else cur_basis[tkr]
+                        removed = cur_basis[tkr] * q / Decimal(prev_q) if q < prev_q else cur_basis[tkr]
                         cur_basis[tkr] = max(ZERO, cur_basis[tkr] - removed)
-                        cur_realized += (q * px - fee) - removed
-                    cur_pos[tkr] = max(0, prev_q - int(q))
+                        cur_realized += delta - removed
+                    cur_pos[tkr] = max(0, prev_q - q)
                     if cur_pos[tkr] == 0:
                         cur_pos.pop(tkr, None)
                         cur_basis.pop(tkr, None)
                     last_seen_px.setdefault(tkr, px)
-                elif side == "DEPOSIT":
-                    cf = _dec(tr.cash_delta if tr.cash_delta is not None else px - fee)
-                    cur_cash += cf
-                    if cf >= ZERO:
-                        day_inflow += cf
+                elif side in ("DEPOSIT", "WITHDRAWAL"):
+                    if delta >= ZERO:
+                        day_inflow += delta
                     else:
-                        day_outflow += -cf
-                elif side == "WITHDRAWAL":
-                    cf = _dec(tr.cash_delta if tr.cash_delta is not None else -(px + fee))
-                    cur_cash += cf
-                    if cf <= ZERO:
-                        day_outflow += -cf
-                    else:
-                        day_inflow += cf
+                        day_outflow += -delta
                 elif side == "DIVIDEND":
-                    d_amt = _dec(tr.cash_delta if tr.cash_delta is not None else px - fee)
-                    cur_cash += d_amt
-                    cur_dividends += d_amt
+                    cur_dividends += delta
                 elif side == "SPLIT" and cur_pos.get(tkr, 0) > 0 and px > ZERO:
                     cur_pos[tkr] = int((Decimal(cur_pos[tkr]) * px).to_integral_value())
                     if tkr in last_seen_px and tkr not in day_px:
                         last_seen_px[tkr] = last_seen_px[tkr] / px
 
-            for ca in ca_by_day.get(d_i, []):
-                tkr_ca = str(ca.get("ticker") or "").strip().upper()
-                kind_ca = str(ca.get("kind") or "").strip().upper()
-                held_q = cur_pos.get(tkr_ca, 0)
-                if held_q <= 0:
-                    continue
-                if kind_ca == "DIVIDEND" and (d_i, tkr_ca, "DIVIDEND") not in existing_ca_keys:
-                    cps = _dec(ca.get("cash_per_share"))
-                    if cps > ZERO:
-                        d_amt = _q2(Decimal(held_q) * cps)
-                        cur_cash += d_amt
-                        cur_dividends += d_amt
-                        ca_applied.append(f"{d_i.isoformat()} {tkr_ca} DIV +{d_amt}")
-                elif kind_ca == "SPLIT" and (d_i, tkr_ca, "SPLIT") not in existing_ca_keys:
-                    fac = _dec(ca.get("factor"))
-                    if fac > ZERO:
-                        new_q = int((Decimal(held_q) * fac).to_integral_value())
-                        if new_q > 0:
-                            cur_pos[tkr_ca] = new_q
-                            if tkr_ca in last_seen_px and tkr_ca not in day_px:
-                                last_seen_px[tkr_ca] = last_seen_px[tkr_ca] / fac
-                            ca_applied.append(f"{d_i.isoformat()} {tkr_ca} SPLIT x{fac}")
-
             pos_val = ZERO
             for tkr_h, q_h in cur_pos.items():
-                if q_h <= 0:
-                    continue
                 px_m = (
                     day_px.get(tkr_h)
                     or last_seen_px.get(tkr_h)
-                    or (latest_closes.get(tkr_h) if synthetic_inception_point else None)
-                    or (cur_basis[tkr_h] / Decimal(q_h) if tkr_h in cur_basis and q_h > 0 else ZERO)
+                    or (latest_closes.get(tkr_h) if after_last_bar and idx_d == len(sim_dates) - 1 else None)
+                    or cur_basis.get(tkr_h, ZERO) / Decimal(q_h)
                 )
                 pos_val += Decimal(q_h) * px_m
 
@@ -315,8 +220,7 @@ def reconstruct_tracker_performance(
                 # Start-of-day inflows, end-of-day outflows -> handles full/large withdrawals without distortion
                 denom = prev_nav + day_inflow
                 if denom > ZERO:
-                    r_sub = ((nav + day_outflow) / denom) - ONE
-                    twrr_factor *= (ONE + r_sub)
+                    twrr_factor *= (nav + day_outflow) / denom
             prev_nav = nav
 
             if idx_d > 0:
@@ -333,17 +237,29 @@ def reconstruct_tracker_performance(
             ))
 
         twrr_pct = float(_q2((twrr_factor - ONE) * HUNDRED)) if len(curve) >= 2 else 0.0
+        actual = reconciled and not opening_tickers
+        note = (
+            f"ACTUAL_TRACKED: Reconstructed chronologically from {len(dated_events)} dated events "
+            f"since {first_tx_date.isoformat()} using chain-linked TWRR and Decimal accounting."
+            if actual else
+            f"HYPOTHETICAL_STATIC_HOLDINGS: {len(dated_events)} dated events since {first_tx_date.isoformat()} are replayed, "
+            "but the journal does not explain every share held now."
+        )
+        if opening_tickers:
+            note += f" Assumed held since before the first entry: {', '.join(opening_tickers)}."
+        if no_cost:
+            note += f" No saved cost for {', '.join(no_cost)}: held at the first known price until that date."
+        if not reconciled:
+            note += " The saved positions hold fewer shares than the journal, so the curve can differ from the saved total."
+        if after_last_bar:
+            note += f" The last point ({last_tx_date.isoformat()}) uses the last known prices."
         return curve, {
-            "performance_basis": "ACTUAL_TRACKED",
+            "performance_basis": "ACTUAL_TRACKED" if actual else "HYPOTHETICAL_STATIC_HOLDINGS",
             "inception_date": first_tx_date.isoformat(),
             "twrr_pct": twrr_pct,
             "dividends_received_egp": float(_q2(cur_dividends)),
             "net_contributions_egp": float(_q2(net_contributions)),
-            "corporate_actions_applied": ca_applied,
-            "methodology_note": (
-                f"ACTUAL_TRACKED: Reconstructed chronologically from {len(dated_events)} dated events "
-                f"since {first_tx_date.isoformat()} using chain-linked TWRR and Decimal accounting."
-            ),
+            "methodology_note": note,
         }
 
     # Hypothetical static-holdings fallback when positions were entered directly without dated transactions
@@ -386,7 +302,6 @@ def reconstruct_tracker_performance(
             "twrr_pct": twrr_pct,
             "dividends_received_egp": sp.dividends_received_egp,
             "net_contributions_egp": round(curve[0].nav_egp, 2) if curve else 0.0,
-            "corporate_actions_applied": [],
             "methodology_note": (
                 "HYPOTHETICAL_STATIC_HOLDINGS: No dated fill journal exists; curve simulates holding current static positions over recent market sessions and must NOT be treated as actual realized history."
             ),
@@ -398,7 +313,6 @@ def reconstruct_tracker_performance(
         "twrr_pct": None,
         "dividends_received_egp": sp.dividends_received_egp,
         "net_contributions_egp": 0.0,
-        "corporate_actions_applied": [],
         "methodology_note": "No tracked positions or dated transactions recorded yet.",
     }
 

@@ -14,10 +14,11 @@ const STATUS = { meta: META, data: { label: "RESEARCH_ONLY", home: "lakehouse_v2
   batches: 3, exclusions: [], excluded_batches: [], ex_post_columns: ["ret_real", "ret_usd"],
   consensus_summary: { rule_version: "consensus/2", tiers: { A: { bars: 10, isins: 2 }, C: { bars: 5, isins: 1 } } } } };
 
-const mocks = vi.hoisted(() => ({ status: vi.fn(), binary: vi.fn(), grid: vi.fn() }));
+const mocks = vi.hoisted(() => ({ status: vi.fn(), binary: vi.fn(), grid: vi.fn(), scanner: vi.fn(), portfolio: vi.fn(), save: vi.fn() }));
 vi.mock("../../api", async (orig) => {
   const real = await orig<typeof import("../../api")>();
-  return { ...real, getBinary: mocks.binary, api: { ...real.api, lakehouseStatus: mocks.status } };
+  return { ...real, getBinary: mocks.binary, api: { ...real.api, lakehouseStatus: mocks.status, lakehouseAlphaScanner: mocks.scanner,
+    scannerPortfolio: mocks.portfolio, saveScannerPortfolio: mocks.save } };
 });
 vi.mock("./PerspectiveGrid", () => ({
   default: (p: { config: Record<string, unknown>; label: string; onSchema?: (t: Record<string, string>) => void }) => {
@@ -30,7 +31,8 @@ vi.mock("./PerspectiveGrid", () => ({
 import { LangToggle, reloadLang } from "../../i18n";
 import { Glossary } from "../glossary";
 import { buildFilter, loadScreens } from "../screener";
-import { ReturnsPanel, ScreenerPanel, UniversePanel } from "./lakehouse";
+import { AlphaScannerPanel, ReturnsPanel, ScreenerPanel, UniversePanel } from "./lakehouse";
+import * as S from "../../schemas";
 
 const wrap = (ui: React.ReactElement) => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>);
@@ -159,5 +161,47 @@ describe("screener", () => {
     expect(screen.getByRole("button", { name: "Open liquid" })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Delete liquid" }));
     expect(loadScreens()).toEqual([]);
+  });
+});
+
+describe("scanner and tracker (T-156)", () => {
+  const row = S.LakehouseAlphaRow.parse({ isin: "EG1", ticker: "AAA", name: "Aaa", last_bar_date: "2026-12-21", close: 10, pct_of_52w_high: 90,
+    mom_12_1_pct: 1, vol_60d_ann_pct: 1, down_vol_ann_pct: 1, med_adv_egp_m: 1, mf_score: 1, hdlv_score: 1, hrp_weight_pct: 5,
+    delta_shares: 100, action: "BUY", trade_notional_egp: 1000, trade_fee_egp: 2 });
+  const book = S.ScannerPortfolioOut.parse({ positions: { ZZZ: 7 }, cash_egp: 500, excluded_tickers: ["OLD"] });
+  beforeEach(() => {
+    mocks.scanner.mockResolvedValue({ meta: META, data: S.LakehouseAlphaScanner.parse({ label: "RESEARCH_ONLY", snapshot_id: "s", snapshot_sha256: SHA,
+      as_of_date: "2026-12-21", universe_count: 1, top_n: 1, sort: "mf_hrp", min_adv_egp: 0, regime_note: "", insider_flagged_count: 0,
+      thin_adv_count: 0, tv_matched_count: 0, mode: "rebalance", ledger_source: "scanner_portfolio", rows: [row] }) });
+    mocks.portfolio.mockResolvedValue({ meta: META, data: book });
+    mocks.save.mockReset();
+  });
+
+  it("Exclude sends only the exclusions, so holdings, cash and alerts cannot be reset", async () => {
+    mocks.save.mockResolvedValue({ meta: META, data: book });
+    const user = userEvent.setup();
+    wrap(<AlphaScannerPanel />);
+    await user.click(await screen.findByText("AAA"));
+    await user.click(await screen.findByRole("button", { name: "Exclude AAA" }));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
+    expect(mocks.save.mock.calls[0]?.[0]).toEqual({ excluded_tickers: ["AAA", "OLD"] });
+  });
+
+  it("a retried Log keeps its id, so the server can refuse to count the fill twice", async () => {
+    mocks.save.mockRejectedValue(new Error("offline"));
+    const user = userEvent.setup();
+    wrap(<AlphaScannerPanel />);
+    await screen.findByText("AAA");
+    await user.click(screen.getByText("Rebalance vs Ledger"));
+    await user.click(await screen.findByRole("button", { name: "Log" }));
+    const confirm = screen.getByRole("button", { name: /Confirm & Update Tracker/ });
+    await user.click(confirm);
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect((confirm as HTMLButtonElement).disabled).toBe(false));
+    await user.click(confirm);
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
+    const ids = mocks.save.mock.calls.map((c) => c[0].log_fill.tx_id);
+    expect(ids[0]).toMatch(/^ui_AAA_/);
+    expect(ids[1]).toBe(ids[0]);
   });
 });

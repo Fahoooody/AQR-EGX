@@ -56,10 +56,11 @@ _PRIVATE_PROMPT_RE = re.compile(
     r"my[\s-]+(?:stocks?|shares?|cost|avg[\s-]?cost|average[\s-]?cost|trades?|fills?|exclusions?|tracker|p&?l|book)|"
     r"in[\s-]+my[\s-]+account|what[\s-]+do[\s-]+i[\s-]+own|how[\s-]+much[\s-]+cash|how[\s-]+many[\s-]+shares|"
     r"cost[\s-]+basis|realized|unrealized|p&?l|profit[\s-]+(?:or|and)[\s-]+loss|"
-    r"rebalanc(?:e|ing)|daily[\s-]+brief|action[\s-]+brief|risk[\s-]+alerts?|watchlist|"
+    r"rebalanc(?:e|ing)|(?:i|we)[\s'’]+(?:own|hold|bought|paid|sold)|(?:i|we)[\s'’]*(?:have|ve|got)[\s]+(?:got[\s]+)?\d[\d.,]*|"
+    r"\d[\d.,]*k?[\s]+(?:shares?|stocks?)|daily[\s-]+brief|action[\s-]+brief|risk[\s-]+alerts?|watchlist|"
     r"deposits?|withdrawals?|trade[\s-]+journal|tracker[\s-]+performance|net[\s-]+worth|bought|sold"
     r")\b|(?:"
-    r"محفظ[ةه]|رصيد|أسهمي|اسهمي|صفق[ةه]|تداولاتي|الدفتر|إيداع|ايداع|سحب|توزيعاتي|حسابي|تكلفتي|ربح|خسار[ةه]"
+    r"محفظ[ةه]|رصيد|أسهمي|اسهمي|صفق[ةه]|تداولاتي|الدفتر|إيداع|ايداع|سحب|توزيعاتي|حسابي|تكلفتي|ربح|خسار[ةه]|أملك|املك|امتلك|أمتلك|اشتريت|بعت|عندي|معايا"
     r"))",
     re.I,
 )
@@ -101,6 +102,14 @@ def _allow_private_cloud() -> bool:
 
 def _allow_cloud_store() -> bool:
     return (os.environ.get("EGXLAB_HYDROGEN_STORE_INTERACTIONS") or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _recent_turns(history: list[dict[str, Any]], turns: int = 6) -> list[dict[str, Any]]:
+    """The last few whole turns (a tool call never loses its result); fewer when they are long."""
+    starts = [i for i, s in enumerate(history) if s.get("type") == "user_input"][-turns:]
+    while len(starts) > 1 and len(json.dumps(history[starts[0]:], default=str)) > 60_000:
+        starts.pop(0)
+    return history[starts[0]:] if starts else []
 
 
 class HydrogenUpstreamError(RuntimeError):
@@ -308,7 +317,7 @@ class HydrogenService:
         with self._lock:
             if session_id:
                 self._sessions.pop(session_id, None)
-            self._sessions[new_id] = {"previous_interaction_id": None, "turns": 0}
+            self._sessions[new_id] = {"previous_interaction_id": None, "turns": 0, "history": []}
             self._sessions.move_to_end(new_id)
             self._trim_sessions_locked()
         return A.HydrogenResetOut(ok=True, session_id=new_id, message="Started a fresh Hydrogen session.")
@@ -357,6 +366,7 @@ class HydrogenService:
             sess = self._sessions.setdefault(sid, {"previous_interaction_id": None, "turns": 0})
             self._sessions.move_to_end(sid)
             prev_id = sess.get("previous_interaction_id")
+            history = list(sess.get("history") or [])
             self._trim_sessions_locked()
 
         ctx = _ExecutionContext(allow_live_quota=bool(req.confirm_live_quota), ui_actions=[])
@@ -380,6 +390,7 @@ class HydrogenService:
                 fallback_model=_resolve_fallback_model(),
                 message=message,
                 prev_id=prev_id,
+                history=history,
                 ui_context=req.ui_context,
                 ctx=cloud_ctx,
                 traces=traces,
@@ -417,6 +428,8 @@ class HydrogenService:
             self._sessions.move_to_end(sid)
             if loop_ok and mode_used == "gemini" and new_interaction_id:
                 state["previous_interaction_id"] = new_interaction_id
+            if loop_ok and mode_used == "gemini":
+                state["history"] = _recent_turns(history)
             state["turns"] = int(state.get("turns") or 0) + 1
             self._trim_sessions_locked()
 
@@ -447,6 +460,7 @@ class HydrogenService:
         fallback_model: str | None,
         message: str,
         prev_id: str | None,
+        history: list[dict[str, Any]],
         ui_context: dict[str, Any] | None,
         ctx: _ExecutionContext,
         traces: list[A.HydrogenToolTrace],
@@ -458,11 +472,11 @@ class HydrogenService:
         if safe_ctx:
             context_prefix = f"[Active UI context: {json.dumps(safe_ctx, default=str)[:400]}]\n"
         user_prompt = _scrub_private_outbound(f"{context_prefix}{message}")
-        store_interaction = False if (_allow_private_cloud() and not _allow_cloud_store()) else True
+        # Google keeps nothing unless the owner opts in; the conversation is replayed from this process's memory instead
+        store_interaction = _allow_cloud_store()
         next_input: Any = user_prompt
-        stateless_history: list[dict[str, Any]] = [
-            {"type": "user_input", "content": [{"type": "text", "text": user_prompt}]}
-        ]
+        stateless_history = history                 # the caller keeps it only when this turn succeeds
+        stateless_history.append({"type": "user_input", "content": [{"type": "text", "text": user_prompt}]})
         current_prev = prev_id if store_interaction else None
         current_model = model
 
@@ -503,6 +517,7 @@ class HydrogenService:
             calls = [s for s in steps if isinstance(s, dict) and s.get("type") == "function_call"]
 
             if not calls:
+                stateless_history.extend(s for s in steps if isinstance(s, dict))
                 text = self._extract_reply_text(resp, steps)
                 return text or "Done (no text returned).", interaction_id, True, None, current_model
 
@@ -660,7 +675,8 @@ class HydrogenService:
             )
 
         if "rebuild snapshot" in lower or "build snapshot" in lower or "market build" in lower:
-            res = run("build_market_snapshot", {"dry_run": "confirm" not in lower})
+            confirmed = re.search(r"\bconfirm(?:ed)?\b", lower) and not re.search(r"n['’]?t\b|\b(?:not|no|never|without|unconfirmed)\b", lower)
+            res = run("build_market_snapshot", {"dry_run": not confirmed})
             sections.append(str(res.get("message") or _compact_json(res, 400)))
 
         if "quant" in lower or "engine" in lower:
@@ -1138,26 +1154,11 @@ class HydrogenService:
         raw_excl = args.get("exclude_tickers")
         if cloud_private_blocked:
             excl = [str(x).strip().upper() for x in raw_excl if str(x).strip()] if isinstance(raw_excl, list) else []
-            eff_pos, eff_cash, led_src = {}, 0.0, "cloud_redacted"
+            book = {"ledger_positions": {}, "ledger_cash_egp": 0.0, "ledger_source": "cloud_redacted"}
         else:
             sp = LAKE.load_scanner_portfolio(self.aer_holdings_path, mode=self.settings.mode, home_dir=self.settings.home)
             excl = [str(x).strip().upper() for x in raw_excl if str(x).strip()] if isinstance(raw_excl, list) else sp.excluded_tickers
-            bk = LAKE.read_ledger_book(self.svc)
-            use_audited = bk["has_ledger_events"] or bool(bk["positions"])
-            if use_audited:
-                eff_pos = bk["positions"]
-                eff_cash = float(bk["cash_settled"])
-                led_src = "ledger"
-                eff_costs = bk["avg_costs"] if bk["has_ledger_events"] else None
-                eff_rpnl = float(bk["realized_pnl_egp"]) if bk["has_ledger_events"] else 0.0
-                eff_fees = float(bk["fees_paid_egp"]) if bk["has_ledger_events"] else 0.0
-            else:
-                eff_pos = sp.positions
-                eff_cash = sp.cash_egp
-                led_src = "scanner_portfolio" if sp.positions else "ledger"
-                eff_costs = sp.avg_costs
-                eff_rpnl = sp.realized_pnl_egp
-                eff_fees = sp.total_fees_egp
+            book = LAKE.effective_book(LAKE.read_ledger_book(self.svc), sp)
         try:
             res = LAKE.alpha_scanner(
                 sort=sort,
@@ -1165,12 +1166,7 @@ class HydrogenService:
                 capital_egp=capital_egp,
                 shariah_only=shariah_only,
                 mode=mode,
-                ledger_positions=eff_pos,
-                ledger_cash_egp=eff_cash,
-                ledger_source=led_src,
-                avg_costs=None if cloud_private_blocked else eff_costs,
-                realized_pnl_egp=0.0 if cloud_private_blocked else eff_rpnl,
-                fees_paid_egp=0.0 if cloud_private_blocked else eff_fees,
+                **book,
                 exclude_tickers=excl,
                 aer_db_path=self.aer_db_path,
                 enrichment_home=self.enrichment_home,
@@ -1193,6 +1189,7 @@ class HydrogenService:
             "regime_note": res.regime_note,
             "capital_egp": res.capital_egp,
             "allocated_egp": res.allocated_egp,
+            "risk_alerts": [a for a in res.risk_alerts if not cloud_private_blocked or a.startswith("Shariah:")],
             **({} if cloud_private_blocked else {
                 "rebalance_buy_egp": res.rebalance_buy_egp,
                 "rebalance_sell_egp": res.rebalance_sell_egp,
@@ -1227,7 +1224,7 @@ class HydrogenService:
         min_adv_egp = float(args.get("min_adv_egp") if args.get("min_adv_egp") is not None else 500_000.0)
         shariah_only = bool(args.get("shariah_only") or False)
         hedge_mode = str(args.get("hedge_mode") or "sma10_50_50").strip().lower()
-        rt_cost_bps = float(args.get("rt_cost_bps") if args.get("rt_cost_bps") is not None else 60.0)
+        rt_cost_bps = float(args.get("rt_cost_bps") if args.get("rt_cost_bps") is not None else 100.0)
         compare_hedges = bool(args.get("compare_hedges") or False)
         raw_excl = args.get("exclude_tickers")
         if isinstance(raw_excl, list):
@@ -1309,16 +1306,9 @@ class HydrogenService:
                 ),
             }
         sp = LAKE.load_scanner_portfolio(self.aer_holdings_path, mode=self.settings.mode, home_dir=self.settings.home)
-        bk = LAKE.read_ledger_book(self.svc)
-        use_audited = bk["has_ledger_events"] or bool(bk["positions"])
         try:
             brief = LAKE.generate_daily_brief(
-                ledger_positions=bk["positions"] if use_audited else sp.positions,
-                ledger_cash_egp=float(bk["cash_settled"]) if use_audited else sp.cash_egp,
-                ledger_source="ledger" if use_audited else ("scanner_portfolio" if sp.positions else "ledger"),
-                avg_costs=bk["avg_costs"] if bk["has_ledger_events"] else (None if bk["positions"] else sp.avg_costs),
-                realized_pnl_egp=float(bk["realized_pnl_egp"]) if bk["has_ledger_events"] else (0.0 if bk["positions"] else sp.realized_pnl_egp),
-                fees_paid_egp=float(bk["fees_paid_egp"]) if bk["has_ledger_events"] else (0.0 if bk["positions"] else sp.total_fees_egp),
+                **LAKE.effective_book(LAKE.read_ledger_book(self.svc), sp),
                 enrichment_home=self.enrichment_home,
                 aer_db_path=self.aer_db_path,
                 holdings_path=self.aer_holdings_path,
@@ -1357,14 +1347,15 @@ class HydrogenService:
             "recent_trades": [t.model_dump() for t in sp.trades[-10:]],
         }
 
-    def _tool_ask_library(self, args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:
+    def _tool_ask_library(self, args: dict[str, Any], ctx: _ExecutionContext) -> dict[str, Any]:
         from egxlab import library as LIB
 
         q = str(args.get("query") or "").strip()
         if not q:
             return {"ok": False, "error": "query is required."}
         with self.svc.store() as s:
-            ans = LIB.ask(s, self.settings, q, LIB.Scope(as_of=utcnow()))
+            ans = LIB.ask(s, self.settings, q, LIB.Scope(
+                as_of=utcnow(), use="assistant_context" if ctx.is_cloud else "search"))
         return {"ok": True, "data": ans.model_dump(mode="json")}
 
     def _tool_get_ml_status(self, _args: dict[str, Any], _ctx: _ExecutionContext) -> dict[str, Any]:

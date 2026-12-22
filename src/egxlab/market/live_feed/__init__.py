@@ -33,6 +33,9 @@ def maybe_migrate_legacy_aer_db(
     target_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = target_path.with_suffix(".duckdb.tmp")
     shutil.copy2(src, tmp)
+    src_wal = Path(f"{src}.wal")
+    if src_wal.is_file():                           # rows DuckDB has not folded into the main file yet
+        shutil.copy2(src_wal, f"{target_path}.wal")
     os.replace(tmp, target_path)
     return True
 

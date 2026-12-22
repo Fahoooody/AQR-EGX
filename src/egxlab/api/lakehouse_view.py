@@ -39,6 +39,7 @@ from egxlab.api.service import NotFound, ReadService
 from egxlab.config import ROOT
 from egxlab.lakehouse import Lakehouse, SCHEMAS, SCHEMA_VERSION
 from egxlab.research.alpha_replay import resolve_fee_fn, run_causal_alpha_replay
+from egxlab.lakehouse.pit import NoFundamentals
 from egxlab.research.shariah import screen_lake
 
 DEFAULT_HOME = "C:/Users/mofah/Documents/ChatGPT/AQR/outputs/lakehouse_v2"
@@ -58,6 +59,10 @@ ARROW = "application/vnd.apache.arrow.stream"
 
 class Unavailable(Exception):
     """No lakehouse at the configured home (served as 503)."""
+
+
+class ShariahUnavailable(Unavailable):
+    """The filings-based Shariah check failed; a "Shariah only" list is refused rather than filled from the weaker proxy."""
 
 
 def home(*, mode: str = "real", home_dir: Path | None = None) -> Path:
@@ -414,13 +419,23 @@ def read_ledger_book(svc: ReadService) -> dict[str, Any]:
         )
 
 
-def read_ledger_positions(svc: ReadService) -> tuple[dict[str, int], float]:
-    """Read-only net shares per ticker and settled cash from the owner's actual ledger / latest report."""
-    try:
-        bk = read_ledger_book(svc)
-        return dict(bk["positions"]), float(bk["cash_settled"])
-    except Exception:  # noqa: BLE001
-        return {}, 0.0
+def effective_book(bk: dict[str, Any], sp: A.ScannerPortfolioOut) -> dict[str, Any]:
+    """The one book the scanner and the brief size against: the audited ledger when it holds anything, else the tracker.
+    Cash is what can still be spent: settled cash less buys that have not settled yet."""
+    warnings = [f"Ledger: {w}" for w in bk["warnings"][:5]]
+    if bk["has_ledger_events"] or bk["positions"]:
+        full = bk["has_ledger_events"]
+        return {
+            "ledger_positions": bk["positions"], "ledger_cash_egp": max(0.0, float(bk["cash_available"])), "ledger_source": "ledger",
+            "avg_costs": bk["avg_costs"] if full else None,
+            "realized_pnl_egp": float(bk["realized_pnl_egp"]) if full else 0.0,
+            "fees_paid_egp": float(bk["fees_paid_egp"]) if full else 0.0, "ledger_warnings": warnings,
+        }
+    return {
+        "ledger_positions": sp.positions, "ledger_cash_egp": sp.cash_egp, "ledger_source": "scanner_portfolio",
+        "avg_costs": sp.avg_costs, "realized_pnl_egp": sp.realized_pnl_egp, "fees_paid_egp": sp.total_fees_egp,
+        "ledger_warnings": warnings,
+    }
 
 
 def _lake_db_sig(h: Path) -> tuple[Any, ...]:
@@ -619,6 +634,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
                   exclude_tickers: Sequence[str] | None = None,
                   avg_costs: dict[str, float] | None = None,
                   realized_pnl_egp: float = 0.0, fees_paid_egp: float = 0.0,
+                  ledger_warnings: Sequence[str] = (),
                   alert_drawdown_52w_pct: float = 12.0, alert_stop_loss_pct: float = 10.0,
                   as_of_date: date | None = None, knowledge_ts: datetime | None = None,
                   fee_profile_id: str | None = None,
@@ -710,6 +726,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
         resolved_fee_profile, round(eff_adv_cap_pct, 2), int(max_price_age_sessions),
         round(float(cash_buffer_pct), 2), sec_sig, bool(allow_aer_held_lookup),
         tuple(excl_list), str(eff_enrich or ""), tv_mtime, str(held_path), held_mtime, str(aer_db or ""), aer_mtime,
+        tuple(ledger_warnings),
     )
     cached_alpha = _cache_get(_ALPHA_CACHE, cache_key)
     if cached_alpha is not None:
@@ -848,6 +865,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
                 sec_hint_map[isin] = str(tv_s)
 
         pit_shariah_map: dict[str, str] = {}
+        shariah_alert: list[str] = []
         try:
             sh_df = screen_lake(con, eff_kt, sectors=sec_hint_map or None)
             if not sh_df.empty:
@@ -855,13 +873,12 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
                     str(r["isin"]): ("PASS" if r["status"] == "COMPLIANT" else "FAIL_LAKE" if r["status"] == "NON_COMPLIANT" else "UNKNOWN")
                     for _, r in sh_df.iterrows()
                 }
+        except NoFundamentals:
+            pass                                    # no filings yet: every row is labelled from the vendor proxy
         except Exception as exc:  # noqa: BLE001
-            if "NoFundamentals" in type(exc).__name__ or "fundamentals" in str(exc).lower():
-                pit_shariah_map = {}
-            elif shariah_only and is_explicit_pit:
-                raise RuntimeError(f"strict PIT Shariah check failed: {exc}") from exc
-            else:
-                pit_shariah_map = {}
+            if shariah_only:
+                raise ShariahUnavailable(f"The Shariah check on company filings failed ({type(exc).__name__}: {exc}), so no filtered list is shown.") from exc
+            shariah_alert = [f"Shariah: the check on company filings failed ({type(exc).__name__}); labels show the vendor proxy only."]
 
     def _valid_cols_at(day_d: date, kt_d: datetime) -> list[str]:
         if sec_all.empty:
@@ -1028,6 +1045,10 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
 
     rank_col = (mf_score if sort == "mf_hrp" else hdlv_score).reindex(filtered_pool).dropna()
     selected = rank_col.nlargest(min(top_n, len(rank_col))).index
+    if shariah_only:
+        by_proxy = sum(pit_shariah_map.get(str(i)) != "PASS" for i in selected)
+        if by_proxy:
+            shariah_alert.append(f"Shariah: {by_proxy} of {len(selected)} listed stocks have no result from company filings; they pass on the vendor proxy only.")
 
     if len(selected) > 0:
         hist = r_nom.loc[:t_live, selected].tail(126).fillna(0.0)
@@ -1581,7 +1602,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
     dd_min_high_pct = max(50.0, 100.0 - abs(float(alert_drawdown_52w_pct)))
     stop_loss_pct = -abs(float(alert_stop_loss_pct))
     tracker_unrl = 0.0
-    risk_alerts: list[str] = []
+    risk_alerts: list[str] = [*ledger_warnings, *shariah_alert]
     for row in out_rows:
         if row.current_shares > 0:
             if held_val_egp > 0:
@@ -1751,7 +1772,7 @@ def alpha_backtest(
     if cached_bt is not None:
         return cached_bt
 
-    ret = pl.read_parquet(snap / "returns.parquet").select(["isin", "trade_date", "close", "split_factor", "ret_nominal"]).with_columns(pl.col("trade_date").cast(pl.Date))
+    ret = pl.read_parquet(snap / "returns.parquet").select(["isin", "trade_date", "close", "split_factor", "dividend", "ret_nominal"]).with_columns(pl.col("trade_date").cast(pl.Date))
     con_schema = pl.read_parquet_schema(snap / "consensus.parquet")
     con_cols = ["isin", "trade_date", "volume", *(["open"] if "open" in con_schema else [])]
     con_pq = pl.read_parquet(snap / "consensus.parquet").select(con_cols).with_columns(pl.col("trade_date").cast(pl.Date))
@@ -1858,6 +1879,7 @@ def generate_daily_brief(
     avg_costs: dict[str, float] | None = None,
     realized_pnl_egp: float = 0.0,
     fees_paid_egp: float = 0.0,
+    ledger_warnings: Sequence[str] = (),
     enrichment_home: Path | None = None,
     aer_db_path: Path | None = None,
     holdings_path: Path | None = None,
@@ -1871,7 +1893,7 @@ def generate_daily_brief(
     use_supplied = ledger_positions is not None
     pos = ledger_positions if use_supplied else sp.positions
     cash = ledger_cash_egp if use_supplied else sp.cash_egp
-    src = ledger_source if use_supplied else ("scanner_portfolio" if sp.positions else "ledger")
+    src = ledger_source if use_supplied else "scanner_portfolio"
     costs = avg_costs if use_supplied else sp.avg_costs
 
     rebal = alpha_scanner(
@@ -1879,16 +1901,22 @@ def generate_daily_brief(
         ledger_source=src, exclude_tickers=sp.excluded_tickers, avg_costs=costs,
         realized_pnl_egp=realized_pnl_egp if use_supplied else sp.realized_pnl_egp,
         fees_paid_egp=fees_paid_egp if use_supplied else sp.total_fees_egp,
+        ledger_warnings=ledger_warnings,
         alert_drawdown_52w_pct=sp.alert_drawdown_52w_pct,
         alert_stop_loss_pct=sp.alert_stop_loss_pct,
         aer_db_path=aer_db_path, enrichment_home=enrichment_home,
         mode_env=mode_env, home_dir=home_dir, holdings_path=holdings_path,
     )
-    shariah_top = alpha_scanner(
-        mode="target", top_n=15, shariah_only=True,
-        exclude_tickers=sp.excluded_tickers, aer_db_path=aer_db_path, enrichment_home=enrichment_home,
-        mode_env=mode_env, home_dir=home_dir, holdings_path=holdings_path,
-    )
+    try:
+        shariah = alpha_scanner(
+            mode="target", top_n=15, shariah_only=True,
+            exclude_tickers=sp.excluded_tickers, aer_db_path=aer_db_path, enrichment_home=enrichment_home,
+            mode_env=mode_env, home_dir=home_dir, holdings_path=holdings_path,
+        )
+        shariah_rows = shariah.rows[:8]
+        shariah_note = [f"- {a}" for a in shariah.risk_alerts if a.startswith("Shariah:")]
+    except ShariahUnavailable as exc:
+        shariah_rows, shariah_note = [], [f"- {exc}"]
     now_iso = datetime.now(timezone.utc).isoformat()
     buys = [r for r in rebal.rows if r.action == "BUY"][:8]
     sells = [r for r in rebal.rows if r.action in ("SELL", "EXIT")][:8]
@@ -1913,7 +1941,8 @@ def generate_daily_brief(
     else:
         lines.append("- No actionable delta above threshold.")
     lines += ["", "## Top Shariah Proxy Picks (TradingView BS)"]
-    for r in shariah_top.rows[:8]:
+    lines += shariah_note
+    for r in shariah_rows:
         ev = f" · Event: {r.upcoming_event}" if r.upcoming_event else ""
         lines.append(f"- `{r.ticker}` ({r.sector or '—'}) — Wt `{r.hrp_weight_pct}%` · Close `{r.close}` · Q4 `{r.quality_score_4 if r.quality_score_4 is not None else '—'}/4`{ev}")
     md = "\n".join(lines) + "\n"
@@ -1965,7 +1994,7 @@ def generate_daily_brief(
             quality_score_4=r.quality_score_4,
             upcoming_event=r.upcoming_event,
         )
-        for r in shariah_top.rows[:8]
+        for r in shariah_rows
     ]
 
     return A.DailyActionBrief(
@@ -1986,6 +2015,20 @@ def generate_daily_brief(
     )
 
 
+def home_daily_brief(home_dir: Path, *, enrichment_home: Path | None = None) -> A.DailyActionBrief:
+    """The brief for one real home, from the same ledger, tracker and feed database the app reads there (nightly job)."""
+    from egxlab.config import load_settings
+    from egxlab.market.live_feed import default_aer_db_path
+
+    settings = load_settings(home=str(home_dir), mode="real")
+    sp = load_scanner_portfolio(None, mode="real", home_dir=settings.home)
+    return generate_daily_brief(
+        **effective_book(read_ledger_book(ReadService(settings)), sp),
+        enrichment_home=enrichment_home, aer_db_path=default_aer_db_path(mode="real", home_dir=settings.home),
+        mode_env="real", home_dir=settings.home,
+    )
+
+
 def run_eod_refresh(
     *,
     enrichment_home: Path | None = None,
@@ -1993,6 +2036,7 @@ def run_eod_refresh(
     holdings_path: Path | None = None,
     mode_env: str = "real",
     home_dir: Path | None = None,
+    book: dict[str, Any] | None = None,
 ) -> A.EodRefreshOut:
     """Refresh TradingView EOD bars, materialize a new research snapshot, clear caches, and emit Daily Action Brief."""
     if mode_env != "real":
@@ -2063,7 +2107,8 @@ def run_eod_refresh(
     with _CACHE_LOCK:
         _ALPHA_CACHE.clear()
         _BACKTEST_CACHE.clear()
-    brief = generate_daily_brief(enrichment_home=enrich, aer_db_path=aer_db_path, holdings_path=holdings_path, mode_env=mode_env, home_dir=home_dir)
+    brief = generate_daily_brief(**(book or {}), enrichment_home=enrich, aer_db_path=aer_db_path, holdings_path=holdings_path,
+                                 mode_env=mode_env, home_dir=home_dir)
     elapsed = round(time.perf_counter() - t0, 2)
     return A.EodRefreshOut(
         ok=True,
@@ -2082,7 +2127,6 @@ def tracker_performance(
     holdings_path: Path | None = None,
     mode_env: str = "real",
     home_dir: Path | None = None,
-    corporate_actions: Sequence[dict[str, Any]] = (),
 ) -> A.TrackerPerformanceOut:
     """Compute chronological per-ticker attribution, closed-fill stats, TWRR, and NAV curve from Portfolio Tracker."""
     from egxlab.ledger.performance import reconstruct_tracker_performance
@@ -2167,7 +2211,6 @@ def tracker_performance(
         closes_by_date=closes_by_date,
         bm_returns_by_date=bm_returns_by_date,
         latest_closes=latest_dec,
-        corporate_actions=corporate_actions,
     )
 
     by_tkr_rz: dict[str, Decimal] = {}
@@ -2249,7 +2292,6 @@ def tracker_performance(
         twrr_pct=perf_meta["twrr_pct"],  # type: ignore[arg-type]
         performance_basis=perf_meta["performance_basis"],  # type: ignore[arg-type]
         inception_date=perf_meta["inception_date"],  # type: ignore[arg-type]
-        corporate_actions_applied=list(perf_meta["corporate_actions_applied"]),  # type: ignore[arg-type]
         methodology_note=str(perf_meta["methodology_note"]),
         trades_count=len(sp.trades),
         closed_trades_count=len(sell_rzn),

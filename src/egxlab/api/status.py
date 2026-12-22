@@ -451,8 +451,10 @@ def system(svc: ReadService, report_id: str | None, collector_root: Path | None)
                         tuple(allowed_vals),
                     ).fetchone()[0]
                 )
-            except Exception:
-                real_bar_cnt = 0
+            except Exception as exc:  # noqa: BLE001 - a failed count is not an empty home
+                real_bar_cnt = None
+                notes.append(A.Plain(category="data", text="The stored price bars could not be counted.",
+                                     raw=f"PRICE_BARS_NOT_COUNTED: {type(exc).__name__}"))
             if real_bar_cnt == 0:
                 notes.append(A.Plain(
                     category="data",

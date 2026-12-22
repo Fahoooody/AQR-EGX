@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import sys
 from typing import Any, Callable, Iterable, Mapping, Sequence
@@ -213,8 +214,13 @@ class UnifiedRefreshCoordinator:
             return self._empty_state()
         try:
             data = json.loads(self.checkpoint_path.read_text(encoding="utf-8"))
-        except Exception:
-            return self._empty_state()
+        except ValueError:                          # damaged, not merely busy: keep the file as evidence and say so
+            kept = self.checkpoint_path.with_suffix(".corrupt.json")
+            shutil.copy2(self.checkpoint_path, kept)
+            base = self._empty_state()
+            base["failures"] = [{"at_utc": datetime.now(timezone.utc).isoformat(), "domain": None,
+                                 "reason": f"CHECKPOINT_UNREADABLE: history restarted, old file kept as {kept.name}"}]
+            return base
         base = self._empty_state()
         if isinstance(data, dict):
             doms = data.get("domains") or {}
@@ -234,23 +240,6 @@ class UnifiedRefreshCoordinator:
 
     def save_checkpoint(self, state: Mapping[str, Any]) -> None:
         _atomic_write_json(self.checkpoint_path, state)
-
-    def remaining_quota(
-        self,
-        source: str,
-        *,
-        on_date: date | None = None,
-        quotas: Mapping[str, int] | None = None,
-        state: Mapping[str, Any] | None = None,
-    ) -> int:
-        day_key = (on_date or datetime.now(timezone.utc).date()).isoformat()
-        caps = dict(self.default_quotas)
-        if quotas:
-            caps.update({k: int(v) for k, v in quotas.items()})
-        cap = int(caps.get(source, 0))
-        st = state if state is not None else self._load_checkpoint_unlocked()
-        used = int((st.get("quotas_used") or {}).get(day_key, {}).get(source, 0))
-        return max(0, cap - used)
 
     def enqueue_backfill(self, domain: str, dates: Sequence[date | str]) -> list[str]:
         if domain not in REFRESH_DOMAINS:

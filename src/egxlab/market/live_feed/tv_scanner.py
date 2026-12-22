@@ -233,6 +233,9 @@ def fetch_tv_scanner(
     return "OK", rows
 
 
+_PRICE_FIELDS = frozenset(("open", "high", "low", "close", "change", "change_pct", "volume"))
+
+
 def _merge_with_existing_columns(existing_path: Path, new_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if not existing_path.is_file():
         return new_rows
@@ -254,9 +257,10 @@ def _merge_with_existing_columns(existing_path: Path, new_rows: list[dict[str, A
         key = str(nr.get("symbol") or nr.get("ticker") or "").upper()
         old = by_sym.get(key)
         if old:
-            combined = {**old, **nr}
+            combined = {k: v for k, v in old.items() if k not in _PRICE_FIELDS} | nr
             for k, v in old.items():
-                if (k not in nr or nr[k] is None) and v is not None:
+                # slow-moving fundamentals may be kept; a price is today's or it is missing
+                if k not in _PRICE_FIELDS and nr.get(k) is None and v is not None:
                     combined[k] = v
             merged.append(combined)
         else:
@@ -314,11 +318,14 @@ def collect_and_write_tv_fundamentals(
         if row["symbol"]:
             items.append(row)
 
+    if not items:
+        raise ValueError("TradingView scanner returned no usable rows; the previous file was kept")
+
     if sort_by_mcap:
         items.sort(key=lambda r: (-(r["market_cap_basic"] if r["market_cap_basic"] is not None else -1.0), r["symbol"]))
 
     tv_path = out_dir / "tradingview_egypt_fundamentals.json"
-    merged_items = _merge_with_existing_columns(tv_path, items) if items else items
+    merged_items = _merge_with_existing_columns(tv_path, items)
     now_utc = datetime.now(timezone.utc)
     now_iso = now_utc.isoformat()
     sess_date = now_utc.astimezone(CAIRO_TZ).date()
@@ -327,7 +334,7 @@ def collect_and_write_tv_fundamentals(
         "schema_version": 2,
         "source": "TRADINGVIEW_SCANNER",
         "url": TV_SCAN_URL,
-        "status": "OK" if merged_items else "EMPTY",
+        "status": "OK",
         "admission": "RESEARCH_ONLY",
         "production_eligible": False,
         "admits_financial_figures": False,
@@ -340,10 +347,9 @@ def collect_and_write_tv_fundamentals(
     }
     _atomic_write_json(tv_path, out_doc)
 
-    if merged_items:
-        pit_path = out_dir / "tv_snapshots" / f"tv_egx_{sess_date.isoformat()}.json"
-        if not pit_path.exists():
-            _atomic_write_json(pit_path, out_doc)
+    pit_path = out_dir / "tv_snapshots" / f"tv_egx_{sess_date.isoformat()}.json"
+    if not pit_path.exists():
+        _atomic_write_json(pit_path, out_doc)
 
     return tv_path, out_doc
 

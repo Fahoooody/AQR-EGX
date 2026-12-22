@@ -298,7 +298,7 @@ def test_tv_scanner_writes_superset_without_clobbering_and_archives_pit_snapshot
     assert len(pit_snaps) == 1
 
 
-def test_demo_collector_isolation_and_api_health_and_aer_aliases(tmp_path: Path) -> None:
+def test_demo_collector_isolation_and_api_health_and_aer(tmp_path: Path) -> None:
     from egxlab.api.app import WRITE_ACTIONS
 
     home_dir = tmp_path / "demo_home"
@@ -321,12 +321,12 @@ def test_demo_collector_isolation_and_api_health_and_aer_aliases(tmp_path: Path)
     assert r_cu.status_code == 200
     assert r_cu.json()["data"]["state"] == "UNAVAILABLE"
 
-    r_aer = client.get("/api/v1/aer/overview")
+    r_aer = client.get("/api/v1/research/aer")
     assert r_aer.status_code == 200
     assert r_aer.json()["data"]["status"] == "UNAVAILABLE"
 
     r_sync = client.post(
-        "/api/v1/aer/sync",
+        "/api/v1/actions/aer-sync",
         json={"quotes_only": True},
         headers={"origin": "http://127.0.0.1:8825", "x-egx-session": "tok-demo"},
     )
