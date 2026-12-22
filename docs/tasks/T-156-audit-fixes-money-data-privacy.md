@@ -1,6 +1,6 @@
 # T-156: Fix the 2026-12-22 deep audit findings
 
-- **Status:** IN_PROGRESS
+- **Status:** READY_FOR_REVIEW
 - **Branch:** `task/T-156`
 - **Worktree:** `C:\Users\mofah\Desktop\AQR-EGX-wt\T-156`
 - **Parent:** `b3814f8`
@@ -22,45 +22,45 @@ Code, tests, CI and the nightly script. No real data, ledger, home, collector or
 ## Findings
 | ID | Finding | Status |
 | --- | --- | --- |
-| 1 | Nightly refresh: `nonlocal` at module level is a SyntaxError | TODO |
-| 2 | Backtest ignores splits and dividends on held shares | TODO |
-| 3 | Scanner/brief spend settled cash that pending buys already used | TODO |
-| 4 | Old prices carried forward and stamped as today | TODO |
-| 5 | Unreadable tracker file silently erased | TODO |
-| 6 | Comma numbers corrupt holdings and cash (two parsers) | TODO |
-| 7 | Exclude button can wipe holdings and reset alerts | TODO |
-| 8 | Performance curve drops non-session events and opening holdings | TODO |
-| 9 | Dividend amounts misread | TODO |
-| 10 | Nightly job uses a different AER database and home than the app | TODO |
-| 11 | MCP `query` can read local files | TODO |
-| 12 | Hydrogen library search ignores assistant permission; cloud storage on by default | TODO |
-| 13 | Log fill: retry duplicates; tracker written while the ledger is the source | TODO |
-| 14 | Shariah filter fails open | TODO |
-| 15 | Empty price reply / total feed outage reported as success | TODO |
-| 16 | Statement comparative columns get too early an availability date | TODO |
-| 17 | LLM ticker overrides the exchange ticker | TODO |
-| 18 | Unknown regime shown as RISK-ON | TODO |
-| 19 | Stale tests, CI gaps, AER CI install failure | TODO |
-| 20 | SMTP without certificate verification | TODO |
-| S1 | Failed PDFs marked processed forever | TODO |
-| S2 | Duplicate or stale events kept | TODO |
-| S3 | Failed snapshot overwrites news | TODO |
-| S4 | 404 wipes dividend history | TODO |
-| S5 | Unvalidated LLM text in event notes/news | TODO |
-| S6 | Corrupt refresh checkpoint silently reset | TODO |
-| S7 | Legacy AER DB copied without `.wal` | TODO |
-| S8 | Splits lookup skips quota accounting | TODO |
-| S9 | `read_audited_book` swallows corporate-action/settlement errors | TODO |
-| S10 | Hydrogen accepts "don't confirm" as confirmation | TODO |
-| S11 | Backtest cost default 60 vs 100 bps | TODO |
-| S12 | AER fallback shows sold names | TODO |
-| S13 | Dead subprocess branch in `aer_view` | TODO |
-| S14 | Duplicate API routes | TODO |
-| S15 | Status: failed count shown as "No real price bars" | TODO |
-| S16 | Dead `remaining_quota` | TODO |
-| S17 | Demo relaunch compares folders demo mode drops | TODO |
-| S18 | Private-prompt check misses "I own 5000 COMI" | TODO |
-| S19 | Unused/duplicated code in `performance.py` | TODO |
+| 1 | Nightly refresh: `nonlocal` at module level is a SyntaxError | DONE |
+| 2 | Backtest ignores splits and dividends on held shares | DONE |
+| 3 | Scanner/brief spend settled cash that pending buys already used | DONE |
+| 4 | Old prices carried forward and stamped as today | DONE |
+| 5 | Unreadable tracker file silently erased | DONE |
+| 6 | Comma numbers corrupt holdings and cash (two parsers) | DONE |
+| 7 | Exclude button can wipe holdings and reset alerts | DONE |
+| 8 | Performance curve drops non-session events and opening holdings | DONE |
+| 9 | Dividend amounts misread | DONE |
+| 10 | Nightly job uses a different AER database and home than the app | DONE |
+| 11 | MCP `query` can read local files | DONE |
+| 12 | Hydrogen library search ignores assistant permission; cloud storage on by default | DONE |
+| 13 | Log fill: retry duplicates; tracker written while the ledger is the source | DONE |
+| 14 | Shariah filter fails open | DONE |
+| 15 | Empty price reply / total feed outage reported as success | DONE |
+| 16 | Statement comparative columns get too early an availability date | DONE |
+| 17 | LLM ticker overrides the exchange ticker | DONE |
+| 18 | Unknown regime shown as RISK-ON | DONE |
+| 19 | Stale tests, CI gaps, AER CI install failure | DONE |
+| 20 | SMTP without certificate verification | DONE |
+| S1 | Failed PDFs marked processed forever | DONE |
+| S2 | Duplicate or stale events kept | DONE |
+| S3 | Failed snapshot overwrites news | DONE |
+| S4 | 404 wipes dividend history | DONE |
+| S5 | Unvalidated LLM text in event notes/news | DONE |
+| S6 | Corrupt refresh checkpoint silently reset | DONE |
+| S7 | Legacy AER DB copied without `.wal` | DONE |
+| S8 | Splits lookup skips quota accounting | DONE |
+| S9 | `read_audited_book` swallows corporate-action/settlement errors | DONE |
+| S10 | Hydrogen accepts "don't confirm" as confirmation | DONE |
+| S11 | Backtest cost default 60 vs 100 bps | DONE |
+| S12 | AER fallback shows sold names | DONE |
+| S13 | Dead subprocess branch in `aer_view` | DONE |
+| S14 | Duplicate API routes | DONE |
+| S15 | Status: failed count shown as "No real price bars" | DONE |
+| S16 | Dead `remaining_quota` | DONE |
+| S17 | Demo relaunch compares folders demo mode drops | DONE |
+| S18 | Private-prompt check misses "I own 5000 COMI" | DONE |
+| S19 | Unused/duplicated code in `performance.py` | DONE |
 | S20 | `aer/config/holdings.json` tracked in git (owner decision) | OWNER |
 | S21 | Unknown regime still gets the full equity budget (owner decision) | OWNER |
 
@@ -68,9 +68,13 @@ Code, tests, CI and the nightly script. No real data, ledger, home, collector or
 Targeted tests per group, then the full Python suite, AER tests, web typecheck/tests/build with PASS stamps on the last code commit, and an independent review.
 
 ## Checks
+On `9fa8941` (last code commit), all PASS; stamps in `outputs\tasks\T-156\runs\`, folder names ending `_9fa8941c`:
+- Full Python suite, run as 8 parallel parts that together list every test file (`20261222T1229520*` to `20261222T1229538*`).
+- AER tests `20261222T122954102Z_484791`; web tests 764 passed `20261222T122954408Z_508f46`; build `20261222T123012826Z_f8615d`; typecheck `20261222T123056182Z_401690`.
+- Not run: the nightly script for real, live feeds, GitHub CI (needs a push).
 
 ## Review
-Pending.
+First pass, Claude Sonnet 5.6, read-only, on `29e70e8`: CHANGES_REQUESTED, 6 findings (nominal value read as a dividend, vendor-proxy Shariah pass not announced, future price in the curve, blank notice replacing a vendor amount, ledger warnings dropped, dividend before a split overpaid). All fixed in `9fa8941`. A notice amount without a currency stays blank on purpose; the vendor amount is kept and labelled.
 
 ## Next action
-Work through the findings in order: money records, backtest, ingestion, privacy/API, CI.
+Owner: decide S20 and S21, clean the Desktop checkout, then approve the merge and the push.
