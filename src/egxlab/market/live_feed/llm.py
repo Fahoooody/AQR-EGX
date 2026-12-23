@@ -238,6 +238,9 @@ def _call_with_retry(fn: Any, *, label: str) -> tuple[Any, bool]:
     for attempt in range(2):
         try:
             return fn(), False
+        except httpx.TimeoutException as exc:       # every model was already tried and took its full time
+            log.warning("Hydrogen %s timed out (%s)", label, type(exc).__name__)
+            return None, True
         except Exception as exc:  # noqa: BLE001
             msg = str(exc).lower()
             is_503 = "503" in msg or "service_unavailable" in msg or "high demand" in msg

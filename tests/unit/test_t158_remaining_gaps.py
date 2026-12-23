@@ -50,17 +50,17 @@ def test_the_evening_capture_replaces_the_early_close(lake, tmp_path):
 
 
 def test_a_day_that_only_repeats_the_last_session_is_not_a_session(lake, tmp_path):
-    TV.append_tv_eod_bars(lake.home, _capture(tmp_path / "c", "a.json", "2027-01-06T17:33:00+00:00", lambda n: 10 + n), recorded_at=NOW)
-    shut = _capture(tmp_path / "c", "tv_egx_2027-01-07.json", "2027-01-07T17:33:00+00:00", lambda n: 10 + n)
+    TV.append_tv_eod_bars(lake.home, _capture(tmp_path / "c", "a.json", "2027-03-10T17:33:00+00:00", lambda n: 10 + n), recorded_at=NOW)
+    shut = _capture(tmp_path / "c", "tv_egx_2027-03-11.json", "2027-03-11T17:33:00+00:00", lambda n: 10 + n)
     r = TV.append_tv_eod_bars(lake.home, shut, recorded_at=NOW)
-    assert (r["confidence"], r["session_date"], r["matched_rows"]) == ("MARKET_CLOSED", "2027-01-06", 0)
+    assert (r["confidence"], r["session_date"], r["matched_rows"]) == ("MARKET_CLOSED", "2027-03-10", 0)
     assert TV.append_missing_tv_sessions(lake.home, tmp_path / "c", recorded_at=NOW) == []
-    assert {d for d in bars_asof(lake.connect(), datetime(2027, 2, 1, tzinfo=UTC))["trade_date"].astype(str).str[:10]} == {"2027-01-06"}
+    assert {d for d in bars_asof(lake.connect(), datetime(2027, 4, 1, tzinfo=UTC))["trade_date"].astype(str).str[:10]} == {"2027-03-10"}
 
 
 def test_a_closed_day_is_seen_when_only_the_early_capture_was_stored(lake, tmp_path):
-    TV.append_tv_eod_bars(lake.home, _capture(tmp_path / "c", "a.json", "2027-01-06T13:16:00+00:00", lambda n: 10 + n), recorded_at=NOW)
-    shut = _capture(tmp_path / "c", "b.json", "2027-01-07T13:16:00+00:00", lambda n: 10.5 + n if n < 8 else 10 + n)
+    TV.append_tv_eod_bars(lake.home, _capture(tmp_path / "c", "a.json", "2027-03-10T13:16:00+00:00", lambda n: 10 + n), recorded_at=NOW)
+    shut = _capture(tmp_path / "c", "b.json", "2027-03-11T13:16:00+00:00", lambda n: 10.5 + n if n < 8 else 10 + n)
     assert TV.append_tv_eod_bars(lake.home, shut, recorded_at=NOW)["confidence"] == "MARKET_CLOSED"
 
 
@@ -85,6 +85,11 @@ def test_a_quiet_trading_day_is_still_a_session(lake, tmp_path):
     TV.append_tv_eod_bars(lake.home, _capture(tmp_path / "c", "a.json", "2026-12-22T17:33:00+00:00", lambda n: 10 + n), recorded_at=NOW)
     quiet = _capture(tmp_path / "c", "b.json", "2026-12-23T17:33:00+00:00", lambda n: 10 + n, lambda n: 1000 + n if n < 10 else 5)
     assert TV.append_tv_eod_bars(lake.home, quiet, recorded_at=NOW)["matched_rows"] == 30        # a third unchanged
+
+
+def test_the_first_2027_holiday_is_known():
+    cal = TV.EgxCalendar.load()
+    assert TV.last_egx_session(datetime(2027, 1, 7, 18, tzinfo=UTC), calendar=cal) == date(2027, 1, 6)
 
 
 # ---------------------------------------------------------------- AI news
@@ -120,6 +125,16 @@ def test_a_model_that_never_answers_hands_over(monkeypatch):
     monkeypatch.setattr(httpx.Client, "post", post)
     monkeypatch.setattr(llm, "_primary_down_until", [0.0])
     assert llm._HttpxInteractionsClient("k").interactions.create(model=llm.MODEL_NAME, input="x").output_text == "ok"
+
+
+def test_a_total_timeout_is_not_repeated(monkeypatch):
+    calls = []
+
+    def slow():
+        calls.append(1)
+        raise httpx.ReadTimeout("slow")
+
+    assert llm._call_with_retry(slow, label="news") == (None, True) and len(calls) == 1
 
 
 def test_a_retry_never_erases_a_known_company():
