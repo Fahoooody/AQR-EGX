@@ -39,6 +39,7 @@ from egxlab.api.service import NotFound, ReadService
 from egxlab.config import ROOT
 from egxlab.lakehouse import Lakehouse, SCHEMAS, SCHEMA_VERSION
 from egxlab.lakehouse.sources.bars_tv import last_egx_session, sessions_behind
+from egxlab.lakehouse.daily_background import background_note
 from egxlab.research.alpha_replay import resolve_fee_fn, rolling_since_break, run_causal_alpha_replay, share_break_flag
 from egxlab.lakehouse.pit import NoFundamentals
 from egxlab.research.shariah import screen_lake
@@ -860,6 +861,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
             "QUALIFY row_number() OVER (PARTITION BY isin ORDER BY available_at DESC) = 1",
             [eff_kt],
         ).df().set_index("isin")
+        background = background_note(con, newest_session) if is_live else None
         ins_cutoff = t_live.date() - timedelta(days=90)
         ins_df = con.execute(
             "SELECT isin, SUM(CASE WHEN side='BUY' THEN CAST(shares AS DOUBLE) ELSE -CAST(shares AS DOUBLE) END) AS net_sh "
@@ -1623,7 +1625,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
     tracker_unrl = 0.0
     old_data = [
         f"OLD DATA: the newest prices are from {t_live_d}, {data_lag} trading days behind {newest_session}. The regime, ranking and "
-        f"order sizes may be wrong{'; BUYs are blocked' if data_lag > max_price_age_sessions else ''}. Refresh before acting."
+        f"order sizes may be wrong{'; BUYs are blocked' if data_lag > max_price_age_sessions else ''}. Refresh before acting (or the exchange was closed on days this app does not know)."
     ] if data_lag >= 2 else []                      # 1 is normal between the close and the nightly refresh
     risk_alerts: list[str] = [*old_data, *ledger_warnings, *shariah_alert]
     for row in out_rows:
@@ -1700,7 +1702,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
         fee_profile_id=resolved_fee_profile,
         max_adv_participation_pct=round(eff_adv_cap_pct, 2),
         max_price_age_sessions=int(max_price_age_sessions),
-        data_lag_sessions=data_lag, newest_session=str(newest_session) if newest_session else None,
+        data_lag_sessions=data_lag, newest_session=str(newest_session) if newest_session else None, background_note=background,
         cash_buffer_pct=round(float(cash_buffer_pct), 2),
         rebalance_cash_budget_egp=round(float(rebal_cash_budget_dec), 2),
         cash_constrained=scanner_cash_constrained,
@@ -1963,6 +1965,8 @@ def generate_daily_brief(
         "## Held Risk Alerts",
     ]
     lines += ([f"- {a}" for a in rebal.risk_alerts] if rebal.risk_alerts else ["- None"])
+    if rebal.background_note:
+        lines += ["", rebal.background_note]
     lines += ["", "## Rebalance Orders (Top Actionable)"]
     if buys or sells:
         for r in buys + sells:
@@ -2033,7 +2037,7 @@ def generate_daily_brief(
         regime_note=rebal.regime_note,
         regime_bm_sma_dist_pct=rebal.regime_bm_sma_dist_pct,
         regime_breadth_126_pct=rebal.regime_breadth_126_pct,
-        data_lag_sessions=rebal.data_lag_sessions, newest_session=rebal.newest_session,
+        data_lag_sessions=rebal.data_lag_sessions, newest_session=rebal.newest_session, background_note=rebal.background_note,
         tracker_note=rebal.ledger_note or "",
         tracker_market_value_egp=rebal.tracker_market_value_egp,
         tracker_unrealized_pnl_egp=rebal.tracker_unrealized_pnl_egp,
@@ -2084,6 +2088,9 @@ def run_eod_refresh(
     def _prices_handler(dates: list[date], _ctx: dict[str, Any]) -> DomainTaskResult:
         now = datetime.now(timezone.utc)
         append_missing_tv_sessions(h, enrich / "tv_snapshots", recorded_at=now)
+        saved = enrich / "tradingview_egypt_fundamentals.json"
+        if saved.is_file():                         # the evening capture has the official closes, an earlier one may not
+            append_tv_eod_bars(h, saved, recorded_at=now)
         tv_path, tv_rows, _ = refresh_tradingview_json(enrich)
         tv_eod = append_tv_eod_bars(h, tv_path, recorded_at=now)
         if tv_eod.get("skipped_intraday", 0) > 0 and tv_eod.get("matched_rows", 0) == 0:

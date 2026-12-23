@@ -348,8 +348,9 @@ def collect_and_write_tv_fundamentals(
     _atomic_write_json(tv_path, out_doc)
 
     pit_path = out_dir / "tv_snapshots" / f"tv_egx_{sess_date.isoformat()}.json"
-    if not pit_path.exists():
-        _atomic_write_json(pit_path, out_doc)
+    if pit_path.exists():                           # keep the day's first capture and its last, which has the official closes
+        pit_path = pit_path.with_name(f"{pit_path.stem}_late.json")
+    _atomic_write_json(pit_path, out_doc)
 
     return tv_path, out_doc
 

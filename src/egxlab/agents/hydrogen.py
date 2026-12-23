@@ -39,7 +39,7 @@ from egxlab.contracts import utcnow
 from egxlab.extract.common import CAIRO
 
 DEFAULT_MODEL = "gemini-4-hydrogen"
-DEFAULT_FALLBACK_MODEL = "gemini-flash-latest"
+DEFAULT_FALLBACK_MODEL = "gemini-3.5-flash-lite"          # must exist on the v1 API below
 INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1/interactions"
 TRANSIENT_HTTP_CODES = frozenset({429, 500, 502, 503, 504})
 MAX_TOOL_TURNS = 8

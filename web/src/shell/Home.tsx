@@ -280,6 +280,7 @@ function AlphaScannerBanner({ url, go }: { url: UrlState; go: HomeProps["go"] })
           <span className="ob-muted">Multi-Factor + HRP ranking, 10M SMA hedge cockpit, walk-forward backtester, and My Holdings &amp; Exclusions tracker.</span>
         )}
         {oldData ? <p role="alert" className="small" style={{ margin: 0, flexBasis: "100%", color: "var(--bad)", fontWeight: 600 }}>{oldData}</p> : null}
+        {d?.background_note ? <p className="small ob-muted" style={{ margin: 0, flexBasis: "100%" }}>{d.background_note}</p> : null}
       </div>
       <a
         className="aq-alpha-cta"

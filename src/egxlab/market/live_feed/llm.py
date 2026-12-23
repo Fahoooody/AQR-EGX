@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 log = logging.getLogger(__name__)
 
 MODEL_NAME = "gemini-4-hydrogen"
-FALLBACK_MODEL_NAME = "gemini-flash-latest"
+FALLBACK_MODEL_NAME = "gemini-3.5-flash-lite"             # must exist on the v1 API below
 INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1/interactions"
 
 
@@ -87,6 +87,9 @@ def _extract_interaction_text(data: dict[str, Any]) -> str:
     return ""
 
 
+_primary_down_until = [0.0]
+
+
 class _HttpxInteractionsNamespace:
     def __init__(self, api_key: str, *, timeout: float = 45.0) -> None:
         self._api_key = api_key
@@ -121,13 +124,21 @@ class _HttpxInteractionsNamespace:
         candidates = [base_payload["model"]]
         if FALLBACK_MODEL_NAME not in candidates:
             candidates.append(FALLBACK_MODEL_NAME)
+        if time.monotonic() < _primary_down_until[0]:
+            candidates = [FALLBACK_MODEL_NAME, base_payload["model"]]
 
         last_exc: Exception | None = None
         for idx, cand in enumerate(candidates):
             payload = {**base_payload, "model": cand}
-            with httpx.Client(timeout=req_timeout) as http:
-                resp = http.post(INTERACTIONS_URL, json=payload, headers=headers)
+            try:
+                with httpx.Client(timeout=req_timeout) as http:
+                    resp = http.post(INTERACTIONS_URL, json=payload, headers=headers)
+            except httpx.TimeoutException as exc:
+                last_exc = exc
+                continue
             if resp.status_code == 200:
+                if idx and cand == FALLBACK_MODEL_NAME:     # an overloaded model takes up to 45 s to say so: skip it for a while
+                    _primary_down_until[0] = time.monotonic() + 1800
                 data = resp.json()
                 txt = _extract_interaction_text(data)
                 return SimpleNamespace(
@@ -136,7 +147,7 @@ class _HttpxInteractionsNamespace:
                     raw=data,
                 )
             last_exc = RuntimeError(f"HTTP {resp.status_code}: {resp.text[:220]}")
-            if resp.status_code in (400, 404) and idx + 1 < len(candidates):
+            if resp.status_code in (400, 404, 429, 500, 502, 503, 504) and idx + 1 < len(candidates):
                 continue
             raise last_exc
         assert last_exc is not None
@@ -227,6 +238,9 @@ def _call_with_retry(fn: Any, *, label: str) -> tuple[Any, bool]:
     for attempt in range(2):
         try:
             return fn(), False
+        except httpx.TimeoutException as exc:       # every model was already tried and took its full time
+            log.warning("Hydrogen %s timed out (%s)", label, type(exc).__name__)
+            return None, True
         except Exception as exc:  # noqa: BLE001
             msg = str(exc).lower()
             is_503 = "503" in msg or "service_unavailable" in msg or "high demand" in msg

@@ -31,6 +31,10 @@ DEFAULT_PDF_DIR = ROOT / "aer" / "data" / "disclosures"
 
 OFFLINE_TAKEAWAY = "Offline ingest (configure GEMINI_API_KEY for Hydrogen qualitative analysis)."
 PENDING_HYDROGEN_TAKEAWAY = "Pending Hydrogen analysis."
+# every placeholder that means "no analysis yet", including the wording older versions stored
+_UNREAD_PREFIXES = ("Pending Hydrogen analysis", "Pending Gemini 4 Hydrogen classification", "Offline ingest (")
+_UNREAD_SQL = "(news.takeaway IS NULL OR " + " OR ".join(f"starts_with(news.takeaway, '{p}')" for p in _UNREAD_PREFIXES) + ")"
+MAX_NEWS_RETRIES_PER_RUN = 60
 
 _SYNC_PROCESS_LOCK = threading.RLock()
 
@@ -316,6 +320,20 @@ def _fetch_ro_snapshot(db_path: Path) -> tuple[set[str], list[tuple[str, str]], 
         return {t for t, _ in qnames}, qnames, news_map, seen_pdfs
 
 
+def _unread_news(db_path: Path) -> list[radar.RawNewsItem]:
+    """Stored articles nobody has analysed yet, newest first, so a night without the model is made up for later."""
+    if not db_path.exists():
+        return []
+    with _connect(db_path, read_only=True) as ro:
+        try:
+            rows = ro.execute(f"SELECT source, headline, url, published_at, ticker FROM news WHERE {_UNREAD_SQL} "
+                              "ORDER BY published_at DESC LIMIT ?", [MAX_NEWS_RETRIES_PER_RUN]).fetchall()
+        except duckdb.CatalogException:
+            return []
+    return [radar.RawNewsItem(source=s, headline=h, url=u, body_text=h, published_at_raw=p.isoformat() if p else "",
+                              ticker_hint=t if s == "EGX Disclosure" and t != "MARKET" else None) for s, h, u, p, t in rows]
+
+
 def _upsert_news(con: duckdb.DuckDBPyConnection, rows: list[dict[str, Any]]) -> None:
     """Store articles; one that already carries an analysis is never replaced."""
     for r in rows:
@@ -325,13 +343,13 @@ def _upsert_news(con: duckdb.DuckDBPyConnection, rows: list[dict[str, Any]]) -> 
             (article_hash, published_at, source, ticker, headline, sentiment, is_material, takeaway, url)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (article_hash) DO UPDATE SET
-                published_at = excluded.published_at, source = excluded.source, ticker = excluded.ticker,
+                published_at = excluded.published_at, source = excluded.source,
+                ticker = CASE WHEN excluded.ticker = 'MARKET' THEN COALESCE(news.ticker, 'MARKET') ELSE excluded.ticker END,
                 headline = excluded.headline, sentiment = excluded.sentiment, is_material = excluded.is_material,
                 takeaway = excluded.takeaway, url = excluded.url
-            WHERE news.takeaway IS NULL OR news.takeaway IN (?, ?)
-            """,
+            WHERE """ + _UNREAD_SQL,
             [r["article_hash"], r["published_at"], r["source"], r["ticker"], r["headline"],
-             r["sentiment"], r["is_material"], r["takeaway"], r["url"], OFFLINE_TAKEAWAY, PENDING_HYDROGEN_TAKEAWAY],
+             r["sentiment"], r["is_material"], r["takeaway"], r["url"]],
         )
 
 
@@ -350,10 +368,7 @@ def _prepare_news_stage(
     for item in discovered:
         ahash = refinery.compute_article_hash(item.source, item.url, item.headline)
         prev_takeaway = existing_map.get(ahash)
-        already_classified = prev_takeaway is not None and prev_takeaway not in {
-            OFFLINE_TAKEAWAY,
-            PENDING_HYDROGEN_TAKEAWAY,
-        }
+        already_classified = prev_takeaway is not None and not prev_takeaway.startswith(_UNREAD_PREFIXES)
         if already_classified or any(h == ahash for h, _ in unseen_rows):
             continue
         unseen_rows.append((ahash, item))
@@ -560,6 +575,7 @@ def sync_all(
     news_rows: list[dict[str, Any]] = []
     processed_pdfs: list[tuple[str, str, datetime]] = []
     pdf_event_batches: list[tuple[list[refinery.DeterministicEvent], str | None]] = []
+    pdf_counts = {"pdfs_tried": 0, "pdfs_downloaded": 0}
 
     if run_all or quotes_only:
         raw_df = radar.fetch_egx_quotes()
@@ -568,7 +584,7 @@ def sync_all(
         tv_events = refinery.extract_tv_dividend_events(raw_df)
 
     if run_all or news_only:
-        news_rows = _prepare_news_stage(radar.discover_news(), known, qnames, existing_news_map)
+        news_rows = _prepare_news_stage(radar.discover_news() + _unread_news(resolved_db), known, qnames, existing_news_map)
 
     if run_all or disclosures_only:
         egx_discs = radar.discover_egx_disclosures(limit=50, days=21)
@@ -579,6 +595,8 @@ def sync_all(
                 continue
             for pdf_url in disc.pdf_urls[:1]:
                 raw = radar.download_pdf_bytes(pdf_url)
+                pdf_counts["pdfs_tried"] += 1
+                pdf_counts["pdfs_downloaded"] += bool(raw)
                 if raw:
                     loaded.append((
                         radar.RawDisclosureLink(
@@ -604,7 +622,7 @@ def sync_all(
         failed.insert(0, "TradingView quotes")
 
     # Phase 3: Atomic RW batch upsert
-    counts: dict[str, Any] = {"quotes": 0, "events": 0, "news": 0, "failed_sources": failed}
+    counts: dict[str, Any] = {"quotes": 0, "events": 0, "news": 0, "failed_sources": failed, **pdf_counts}
     with _aer_write_lock(resolved_db):
         with _connect(resolved_db) as con:
             init_schema(con)
@@ -627,6 +645,7 @@ def sync_all(
                             [sha, src_url, proc_at],
                         )
                 con.execute("COMMIT")
+                counts["news_without_analysis"] = con.execute(f"SELECT count(*) FROM news WHERE {_UNREAD_SQL}").fetchone()[0]
             except Exception:
                 con.execute("ROLLBACK")
                 raise

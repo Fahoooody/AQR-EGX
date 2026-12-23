@@ -37,6 +37,12 @@ it("says the regime is unknown instead of RISK-ON", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+it("names background data that is old", async () => {
+  mocks.scanner.mockResolvedValue(scan({ regime_bm_above_10m_sma: true, background_note: "Older background data: insider trades to 2026-11-25." }));
+  show();
+  expect(await screen.findByText(/insider trades to 2026-11-25/)).toBeTruthy();
+});
+
 it("stays green when the data are current", async () => {
   mocks.scanner.mockResolvedValue(scan({ regime_bm_above_10m_sma: true }));
   show();
