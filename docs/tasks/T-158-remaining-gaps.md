@@ -33,6 +33,10 @@ At `528f07e`, through `scripts/verify.ps1`: 283 Python test files in 8 parts, AE
 
 Three nightly runs on fresh private copies, downloads and sync off, all exit 0: the first replaced all 52 closes that had changed after 15:16 in the research snapshot; the second added nothing; the third, a simulated closed Thursday, stored no session. The saved Yahoo files parse and add nothing that is already stored.
 
+The evening capture comes from the scheduled 19:30 collector: files written at about 19:33 every day from 2026-12-17 to 2026-12-23, through this repo's writer (`staging/corporate_actions.py`), so the `_late` archive applies after the merge.
+
+An earlier rehearsal stopped with `WinError 32` in `store.py`: a typo in the rehearsal helper had started two runs at once on the same copy. Not a project fault, so no change.
+
 Not run: live TradingView, Yahoo, Mubasher and EGX requests.
 
 ## Review
