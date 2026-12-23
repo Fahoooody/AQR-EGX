@@ -1,6 +1,6 @@
 # T-158: AI news, official closes, closed days and background data
 
-- **Status:** IN_PROGRESS
+- **Status:** READY_FOR_OWNER
 - **Branch:** `task/T-158`
 - **Worktree:** `C:\Users\mofah\Desktop\AQR-EGX-wt\T-158`
 - **Parent:** `cce58cf`
@@ -29,7 +29,14 @@ Code, tests and the nightly script. Real data, homes and the collector are only 
 - A wrong first value for USD/EGP or gold is not corrected later, so that the past is not rewritten.
 
 ## Checks
-Pending.
+At `528f07e`, through `scripts/verify.ps1`: 283 Python test files in 8 parts, AER tests, web tests, typecheck and build all PASS. Four parts were first `INVALID_STATE_CHANGED` because a rehearsal in the same worktree wrote its log; they passed when rerun alone.
+
+Three nightly runs on fresh private copies, downloads and sync off, all exit 0: the first replaced all 52 closes that had changed after 15:16 in the research snapshot; the second added nothing; the third, a simulated closed Thursday, stored no session. The saved Yahoo files parse and add nothing that is already stored.
+
+Not run: live TradingView, Yahoo, Mubasher and EGX requests.
 
 ## Review
-Pending.
+Independent read-only review by Claude Sonnet: 8 findings at `2c0f3be`, 2 more at `ecdb378`, all fixed or listed under Known limits; ACCEPT at `528f07e`. Known remainder: a point-in-time replay for 16:00 of the same day may show the evening close, because it reads the newest research snapshot (older behaviour).
+
+## Next action
+Owner: approve the merge. It adds two Yahoo requests per night and more Gemini use.
