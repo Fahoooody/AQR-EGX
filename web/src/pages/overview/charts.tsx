@@ -117,9 +117,9 @@ export function StreamChart({ points, label, currency = "EGP" }: { points: Value
         <mask id={`${id}-m`}><rect width={W} height={H} fill={`url(#${id}-f)`} /></mask>
         {/* bands fixed around the centre line, kept from the reference's layered look but in white only (T-054): the
             Allocation legend beside this chart gives lavender and peach meanings, so hues here would read as a breakdown */}
-        <linearGradient id={`${id}-b`} gradientUnits="userSpaceOnUse" x1="0" x2="0" y1={mid - half} y2={mid + half}><stop offset=".2" stopColor="#fff" stopOpacity=".32" /><stop offset=".33" stopColor="#fff" stopOpacity=".32" /><stop offset=".335" stopColor="#fff" stopOpacity=".6" /><stop offset=".43" stopColor="#fff" stopOpacity=".6" /><stop offset=".435" stopColor="#fff" /><stop offset=".565" stopColor="#fff" /><stop offset=".57" stopColor="#fff" stopOpacity=".6" /><stop offset=".665" stopColor="#fff" stopOpacity=".6" /><stop offset=".67" stopColor="#fff" stopOpacity=".32" /><stop offset=".8" stopColor="#fff" stopOpacity=".32" /></linearGradient>
+        <linearGradient id={`${id}-b`} gradientUnits="userSpaceOnUse" x1="0" x2="0" y1={mid - half} y2={mid + half}><stop offset=".2" stopColor="var(--ob-stream-ink, #fff)" stopOpacity=".32" /><stop offset=".33" stopColor="var(--ob-stream-ink, #fff)" stopOpacity=".32" /><stop offset=".335" stopColor="var(--ob-stream-ink, #fff)" stopOpacity=".6" /><stop offset=".43" stopColor="var(--ob-stream-ink, #fff)" stopOpacity=".6" /><stop offset=".435" stopColor="var(--ob-stream-ink, #fff)" /><stop offset=".565" stopColor="var(--ob-stream-ink, #fff)" /><stop offset=".57" stopColor="var(--ob-stream-ink, #fff)" stopOpacity=".6" /><stop offset=".665" stopColor="var(--ob-stream-ink, #fff)" stopOpacity=".6" /><stop offset=".67" stopColor="var(--ob-stream-ink, #fff)" stopOpacity=".32" /><stop offset=".8" stopColor="var(--ob-stream-ink, #fff)" stopOpacity=".32" /></linearGradient>
       </defs>
-      {band ? <path d={band} fill={`url(#${id}-b)`} mask={`url(#${id}-m)`} /> : <circle cx={W / 2} cy={mid} r={10} fill="#fff" />}
+      {band ? <path d={band} fill={`url(#${id}-b)`} mask={`url(#${id}-m)`} /> : <circle cx={W / 2} cy={mid} r={10} fill="var(--ob-stream-ink, #fff)" />}
       {marks.map((i) => <line key={i} className="ob-mark-line" x1={X(i)} x2={X(i)} y1={top - 4} y2={H - bot + 4} />)}
       {n > 1 ? <line x1={X(active)} x2={X(active)} y1={top} y2={H - bot} className="ob-cursor" /> : null}
     </svg>
@@ -182,9 +182,9 @@ export function Sparkline({ values, w = 96, h = 30 }: { values: number[]; w?: nu
   const P: [number, number][] = values.map((v, i) => [2 + (i / (values.length - 1)) * (w - 6), Y(v)]);
   const e = P[P.length - 1]!, up = values[values.length - 1]! >= values[0]!, line = monotonePath(P);
   return <svg className="ob-spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
-    <defs><linearGradient id={`${id}-w`} x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#fff" stopOpacity=".18" /><stop offset="1" stopColor="#fff" stopOpacity="0" /></linearGradient></defs>
+    <defs><linearGradient id={`${id}-w`} x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="var(--ob-stream-ink, #fff)" stopOpacity=".18" /><stop offset="1" stopColor="var(--ob-stream-ink, #fff)" stopOpacity="0" /></linearGradient></defs>
     <path d={`${line} L${e[0]},${h} L${P[0]![0]},${h} Z`} fill={`url(#${id}-w)`} />
-    <path d={line} fill="none" stroke="#fff" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    <path d={line} fill="none" stroke="var(--ob-stream-ink, #fff)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
     <circle cx={e[0]} cy={e[1]} r={3} className={up ? "ob-spark-end up" : "ob-spark-end"} />
   </svg>;
 }

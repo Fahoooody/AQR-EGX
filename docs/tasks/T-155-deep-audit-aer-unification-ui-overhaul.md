@@ -1,8 +1,8 @@
 # T-155: Deep Multi-Domain Audit Remediation, True AER Unification & UI Overhaul
 
-- **Status:** IN_PROGRESS
-- **Branch:** `task/T-155`
-- **Worktree:** `C:\Users\mofah\Desktop\AQR-EGX-wt\T-155`
+- **Status:** COMPLETED
+- **Branch:** `task/T-155` (integrated via local `--no-ff` merge onto `claude/egx-quant-lab-build-xrej1s` at `b3814f8`)
+- **Worktree:** `C:\Users\mofah\Desktop\AQR-EGX-wt\T-155` (cleaned up after merge and detached `T-155-check`)
 - **Parent:** `1c81881` (locally integrated `T-154`)
 - **Owner:** Antigravity (`gemini-3.1-pro`)
 
@@ -22,10 +22,10 @@
    - Balance Home grid, fix Overview/Research/System visual & copy contradictions, redesign Terminal Research/Market layouts so multi-panel panes aren't crushed, convert Alpha Scanner sub-views to single active sub-tab switching.
    - Delete `aer.css`, absorb live quotes/dividends/news natively into Market Data & Stock Detail with zero "AER" seam, promote Tracked Book & Journal as a first-class tab in Portfolio, unify cache invalidation, and clean up URL navigation & dead code.
 
-## Verification Plan
-- Python invariants & targeted unit suites via `scripts\verify.ps1`
-- Standalone `aer/tests` on single app Python interpreter
-- Live read-only sanity check against `lakehouse_v2` (`alpha_scanner`, `generate_daily_brief`, `alpha_backtest`)
-- Frontend `typecheck`, Vitest, Vite production build
-- Independent Pro `research` audit -> `APPROVED`
-- Local `--no-ff` merge, detached verification, live browser desktop/mobile (Light + Dark) verification, and Obsidian sync
+## Verification Plan & Results
+- **Python invariants & targeted unit suites (`scripts\verify.ps1`):** `PASS` on `task/T-155` (`e35e3e8`, stamp `outputs/tasks/T-155/runs/20261208T052956306Z_7bb8dd_8ac3b543/stamp.json`); post-merge detached `T-155-check` (`b3814f8`) pytest run across `tests/invariants`, `tests/unit/test_t155_deep_audit_fixes.py`, `tests/unit/test_quant_composition_independent.py`, `tests/unit/test_aer_api_integration.py`, `tests/unit/test_api_lakehouse.py`, `test_hydrogen_agent.py`, `test_real_demo_isolation.py`, `test_unified_refresh.py`, `test_tv_session_confidence.py`, and `test_statement_extraction_and_shariah.py` exited `0` (3 expected optional `research2`/MCP `skip`s).
+- **Standalone `aer/tests` on single app Python interpreter:** `9/9` passed in `aer/tests/test_aer_invariants.py` (`exit 0`, post-merge `T-155-check`).
+- **Frontend `typecheck`, Vitest, Vite production build:** `tsc --noEmit`, `55/55` Vitest files (`767 passed`), and `vite build` (`896ms`) exited `0` in `C:\Users\mofah\Desktop\AQR-EGX\web` after final Light-mode Bento contrast/chart ink polish (`web/src/pages/overview/bento.css`, `web/src/pages/overview/charts.tsx`).
+- **Independent Pro `research` audit:** `VERDICT: APPROVED` (`6fc07722`, 0 CRITICAL/HIGH/MEDIUM issues remaining; 2026 EGX calendar verified untouched).
+- **Live Browser Acceptance (`http://127.0.0.1:8801`, isolated `--mode demo` server):** Verified via headless Playwright Chromium across Desktop (`1440x900`, `1280x800`) and Mobile (`390x844`) in both Dark and Light themes (`0` unexpected console errors, `0` uncaught page errors, `0` unexpected HTTP 5xx, `0` horizontal overflows, `0` `"AER"`/`"DuckDB"`/`"obsidian://"` UI text leakage across Market Data's 4 tabs and Terminal; visual screenshot inspection confirmed crisp Light-mode stream, sparkline, gauge, and legend contrast). *(Note: built-in Hub webview browser was unavailable in this unattended session because the conversation was not opened in a Hub window, so Playwright Chromium was used.)*
+- **Git & Obsidian Status:** Integrated locally on `claude/egx-quant-lab-build-xrej1s` (`NOT pushed` to `origin`); 5 pre-existing dirty files preserved untouched; Obsidian vault notes synced.
