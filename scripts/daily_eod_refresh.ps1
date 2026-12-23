@@ -80,8 +80,10 @@ if (-not $SkipAer) {
         $prevPyPath = $env:PYTHONPATH
         $env:PYTHONPATH = $srcDir
         try {
-            & $syncPy -m egxlab.market.live_feed.sync --home $AppHome
+            & $syncPy -m egxlab.market.live_feed.sync --home $AppHome | Tee-Object -Variable syncOut
             if ($LASTEXITCODE -ne 0) { $syncFailed = $true; Write-Warning "Live feed sync exited with code $LASTEXITCODE; continuing." }
+            New-Item -ItemType Directory -Force -Path (Join-Path $ProjectRoot "aer\data") | Out-Null
+            Add-Content -LiteralPath (Join-Path $ProjectRoot "aer\data\eod_refresh.log") -Value "$((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')) | $(@($syncOut)[-1])" -Encoding UTF8
         } finally {
             if ($null -eq $prevPyPath) { Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue }
             else { $env:PYTHONPATH = $prevPyPath }
@@ -99,6 +101,7 @@ project_root = pathlib.Path(os.environ["EOD_PROJECT_ROOT"])
 sys.path.insert(0, str(project_root / "src"))
 
 from egxlab.lakehouse.build import build_bars
+from egxlab.lakehouse.daily_background import refresh_background
 from egxlab.lakehouse.macro_build import append_actions
 from egxlab.lakehouse.research_snapshot import build_research_snapshot
 from egxlab.lakehouse.sources.bars_tv import append_missing_tv_sessions, append_tv_eod_bars, refresh_tradingview_json
@@ -133,6 +136,14 @@ os.environ["EGXLAB_LAKEHOUSE"] = str(lh)
 
 tv_path = enrich / "tradingview_egypt_fundamentals.json"
 n_rows = 0
+if os.environ.get("EOD_SKIP_SNAPSHOT") != "1":     # before the download: it replaces the evening capture
+    caught_up = append_missing_tv_sessions(lh, enrich / "tv_snapshots", recorded_at=datetime.now(timezone.utc))
+    if caught_up:
+        print(f"    Caught up on missed sessions: {', '.join(caught_up)}")
+    if tv_path.is_file():
+        final = append_tv_eod_bars(lh, tv_path, recorded_at=datetime.now(timezone.utc))
+        if final["created"]:
+            print(f"    Official closes for {final['session_date']} taken from the saved capture.")
 if os.environ.get("EOD_SKIP_TV") != "1":
     print("[2/3] Refreshing TradingView Egypt fundamentals + full-universe EOD closes...")
     tv_path, n_rows, fetched = refresh_tradingview_json(enrich)
@@ -186,15 +197,16 @@ if os.environ.get("EOD_SKIP_SNAPSHOT") != "1":
     except Exception as exc:  # prices still refresh; the run is reported as failed at the end
         actions_error = f"{type(exc).__name__}: {exc}"
         print(f"    Corporate actions NOT refreshed: {actions_error}")
+    background_added, background_errors = refresh_background(
+        lh, tv_json=tv_path, raw_dir=lh / "raw" / "yahoo", recorded_at=datetime.now(timezone.utc),
+        fetch=os.environ.get("EOD_SKIP_TV") != "1")
+    print(f"    Background data: {background_added} new rows, errors: {background_errors or 'none'}")
 
     tv_matched = 0
     coord = UnifiedRefreshCoordinator(enrich / "unified_refresh")
 
     def _run_step(dates, _ctx):
         global tv_matched
-        caught_up = append_missing_tv_sessions(lh, enrich / "tv_snapshots", recorded_at=datetime.now(timezone.utc))
-        if caught_up:
-            print(f"    Caught up on missed sessions: {', '.join(caught_up)}")
         tv_sess = None
         if tv_path.is_file():
             tv_res = append_tv_eod_bars(lh, tv_path, recorded_at=datetime.now(timezone.utc))
@@ -248,8 +260,8 @@ if os.environ.get("EOD_SKIP_SNAPSHOT") != "1":
     if os.environ.get("EOD_NO_PUSH") != "1":
         push_res = dispatch_daily_brief_notifications(brief)
         print(f"    Push notifications: telegram={push_res['telegram']['status']}, email={push_res['email']['status']}")
-    if actions_error:
-        sys.exit(f"Corporate actions were not refreshed: {actions_error}")
+    if actions_error or background_errors:
+        sys.exit(f"Not refreshed: {'; '.join([*([f'corporate actions: {actions_error}'] if actions_error else []), *background_errors])}")
 '@
 
 $env:EOD_PROJECT_ROOT = $ProjectRoot

@@ -166,6 +166,23 @@ def refresh_tradingview_json(enrichment_home: Path, *, timeout: float = 25.0) ->
     return tv_path, int(doc.get("row_count") or 0), str(doc["fetched_at_utc"])
 
 
+def _closed_since(lake: Lakehouse, bars: list[dict[str, Any]], sess: date) -> date | None:
+    """The previous TRADINGVIEW_EOD session when ``bars`` only repeat it: the exchange was closed on ``sess``, whatever the
+    calendar says. On closed days every traded stock repeats its close and volume, on trading days under 10% do."""
+    con = lake.connect(read_only=True)
+    try:
+        rows = con.execute(
+            "SELECT isin, close, volume, trade_date FROM bars_raw WHERE source_id = 'TRADINGVIEW_EOD' AND trade_date = "
+            "(SELECT max(trade_date) FROM bars_raw WHERE source_id = 'TRADINGVIEW_EOD' AND trade_date < ?) "
+            "QUALIFY row_number() OVER (PARTITION BY isin ORDER BY observed_at DESC, recorded_at DESC) = 1", [sess]).fetchall()
+    finally:
+        con.close()
+    prev = {r[0]: (r[1], r[2]) for r in rows}
+    both = [b for b in bars if b["volume"] and b["isin"] in prev]
+    same = sum((b["close"], b["volume"]) == prev[b["isin"]] for b in both)
+    return rows[0][3] if len(both) >= 20 and same >= 0.9 * len(both) else None
+
+
 def append_tv_eod_bars(
     lake_home: Path,
     tv_json_path: Path,
@@ -295,6 +312,18 @@ def append_tv_eod_bars(
             "skipped_intraday": 0,
             "stale_or_suspended_rows": stale_count,
             "confidence": "LOW_INTRADAY" if is_intraday_capture else "STALE_SUSPENDED",
+            "batch_id": None,
+            "created": False,
+        }
+
+    closed_since = _closed_since(lake, bars, sess) if session_date is None and not is_intraday_capture else None
+    if closed_since:
+        return {
+            "session_date": str(closed_since),
+            "matched_rows": 0,
+            "skipped_intraday": 0,
+            "stale_or_suspended_rows": stale_count,
+            "confidence": "MARKET_CLOSED",
             "batch_id": None,
             "created": False,
         }
