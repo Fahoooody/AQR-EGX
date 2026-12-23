@@ -54,6 +54,12 @@ def _new_dates(lake: Lakehouse, df: pd.DataFrame, now: datetime) -> pd.DataFrame
     return df[keep].reset_index(drop=True)
 
 
+def _some(df: pd.DataFrame) -> pd.DataFrame:
+    if df.empty:
+        raise ValueError("the answer has no prices")
+    return df
+
+
 def refresh_background(home, *, tv_json: Path, raw_dir: Path, recorded_at: datetime, fetch: bool = True) -> tuple[dict, list[str]]:
     """(rows added per source, errors). One source failing does not stop the others."""
     lake, raw_dir, added, errors = Lakehouse.create(Path(home)), Path(raw_dir), {}, []
@@ -78,12 +84,13 @@ def refresh_background(home, *, tv_json: Path, raw_dir: Path, recorded_at: datet
     def usd():
         path = raw_dir / f"EGP=X_{stamp}.json"
         sha = M.fetch_yahoo_fx(path, now=recorded_at)
-        return _new_dates(lake, M.yahoo_fx_rows(path), recorded_at), path, sha
+        return _new_dates(lake, _some(M.yahoo_fx_rows(path)), recorded_at), path, sha
 
     def gold():
         path = raw_dir / f"GC=F_{stamp}.json"
         sha = Y.fetch_chart("GC=F", path, now=recorded_at)
-        return _new_dates(lake, Y.macro_rows(path, "GLOBAL.GOLD.USD_OZ", "usd_per_oz", "YAHOO_MARKET", "USD"), recorded_at), path, sha
+        df = Y.macro_rows(path, "GLOBAL.GOLD.USD_OZ", "usd_per_oz", "YAHOO_MARKET", "USD")
+        return _new_dates(lake, _some(df), recorded_at), path, sha
 
     def parity():
         con = lake.connect()

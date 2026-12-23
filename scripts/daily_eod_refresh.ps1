@@ -82,8 +82,10 @@ if (-not $SkipAer) {
         try {
             & $syncPy -m egxlab.market.live_feed.sync --home $AppHome | Tee-Object -Variable syncOut
             if ($LASTEXITCODE -ne 0) { $syncFailed = $true; Write-Warning "Live feed sync exited with code $LASTEXITCODE; continuing." }
-            New-Item -ItemType Directory -Force -Path (Join-Path $ProjectRoot "aer\data") | Out-Null
-            Add-Content -LiteralPath (Join-Path $ProjectRoot "aer\data\eod_refresh.log") -Value "$((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')) | $(@($syncOut)[-1])" -Encoding UTF8
+            try {
+                New-Item -ItemType Directory -Force -Path (Join-Path $ProjectRoot "aer\data") | Out-Null
+                Add-Content -LiteralPath (Join-Path $ProjectRoot "aer\data\eod_refresh.log") -Value "$((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')) | $(@($syncOut)[-1])" -Encoding UTF8
+            } catch { Write-Warning "The sync result could not be logged: $_" }
         } finally {
             if ($null -eq $prevPyPath) { Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue }
             else { $env:PYTHONPATH = $prevPyPath }

@@ -861,7 +861,7 @@ def alpha_scanner(*, sort: str = "mf_hrp", top_n: int = 30, min_adv_egp: float =
             "QUALIFY row_number() OVER (PARTITION BY isin ORDER BY available_at DESC) = 1",
             [eff_kt],
         ).df().set_index("isin")
-        background = background_note(con, t_live.date()) if is_live else None
+        background = background_note(con, newest_session) if is_live else None
         ins_cutoff = t_live.date() - timedelta(days=90)
         ins_df = con.execute(
             "SELECT isin, SUM(CASE WHEN side='BUY' THEN CAST(shares AS DOUBLE) ELSE -CAST(shares AS DOUBLE) END) AS net_sh "

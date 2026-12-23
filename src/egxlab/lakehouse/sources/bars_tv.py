@@ -168,7 +168,8 @@ def refresh_tradingview_json(enrichment_home: Path, *, timeout: float = 25.0) ->
 
 def _closed_since(lake: Lakehouse, bars: list[dict[str, Any]], sess: date) -> date | None:
     """The previous TRADINGVIEW_EOD session when ``bars`` only repeat it: the exchange was closed on ``sess``, whatever the
-    calendar says. On closed days every traded stock repeats its close and volume, on trading days under 10% do."""
+    calendar says. On closed days every traded stock repeats its close and volume (about 75% when
+    only the early capture of that session was stored), on trading days under 10% do."""
     con = lake.connect(read_only=True)
     try:
         rows = con.execute(
@@ -180,7 +181,7 @@ def _closed_since(lake: Lakehouse, bars: list[dict[str, Any]], sess: date) -> da
     prev = {r[0]: (r[1], r[2]) for r in rows}
     both = [b for b in bars if b["volume"] and b["isin"] in prev]
     same = sum((b["close"], b["volume"]) == prev[b["isin"]] for b in both)
-    return rows[0][3] if len(both) >= 20 and same >= 0.9 * len(both) else None
+    return rows[0][3] if len(both) >= 20 and same >= 0.5 * len(both) else None
 
 
 def append_tv_eod_bars(
@@ -246,6 +247,9 @@ def append_tv_eod_bars(
     lake = Lakehouse.create(Path(lake_home))
     con = lake.connect(read_only=True)
     try:
+        if con.execute("SELECT count(*) FROM bars_raw WHERE source_id = 'TRADINGVIEW_EOD' AND trade_date = ? AND observed_at < ?",
+                       [sess, observed]).fetchone()[0]:
+            avail = observed.astimezone(timezone.utc)       # a correction was not known before it was seen
         sec_df = con.execute(
             "SELECT UPPER(ticker) AS ticker, isin FROM securities "
             "WHERE ticker IS NOT NULL AND isin IS NOT NULL "
@@ -359,12 +363,12 @@ def append_tv_eod_bars(
 
 def append_missing_tv_sessions(lake_home: Path, snapshots_dir: Path, *, recorded_at: datetime,
                                calendar: EgxCalendar | None = None) -> list[str]:
-    """Catch up on missed runs: every saved daily capture (``tv_egx_*.json``) whose session has no TRADINGVIEW_EOD bars yet
-    is appended with its own fetch time. One capture per session: a weekend capture shows the previous session again."""
+    """Catch up on missed runs: every saved daily capture (``tv_egx_*.json``) whose session has no TRADINGVIEW_EOD bars yet,
+    or only bars seen earlier the same day, is appended with its own fetch time. A weekend capture only repeats its session."""
     cal = calendar or EgxCalendar.load()
     con = Lakehouse.create(Path(lake_home)).connect(read_only=True)
     try:
-        have = {r[0] for r in con.execute("SELECT DISTINCT trade_date FROM bars_raw WHERE source_id = 'TRADINGVIEW_EOD'").fetchall()}
+        have = dict(con.execute("SELECT trade_date, max(observed_at) FROM bars_raw WHERE source_id = 'TRADINGVIEW_EOD' GROUP BY 1").fetchall())
     finally:
         con.close()
     added = []
@@ -374,10 +378,10 @@ def append_missing_tv_sessions(lake_home: Path, snapshots_dir: Path, *, recorded
         except (ValueError, KeyError, TypeError):
             continue                                # no readable fetch time: its session cannot be known
         sess = last_egx_session(seen, calendar=cal)
-        if sess in have:
+        if sess in have and (seen <= have[sess] or seen.astimezone(CAIRO).date() != sess):
             continue
         if append_tv_eod_bars(lake_home, fp, recorded_at=recorded_at, calendar=cal)["matched_rows"]:
-            have.add(sess)
+            have[sess] = seen
             added.append(sess.isoformat())
     return added
 

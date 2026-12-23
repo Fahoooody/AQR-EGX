@@ -343,7 +343,8 @@ def _upsert_news(con: duckdb.DuckDBPyConnection, rows: list[dict[str, Any]]) -> 
             (article_hash, published_at, source, ticker, headline, sentiment, is_material, takeaway, url)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (article_hash) DO UPDATE SET
-                published_at = excluded.published_at, source = excluded.source, ticker = excluded.ticker,
+                published_at = excluded.published_at, source = excluded.source,
+                ticker = CASE WHEN excluded.ticker = 'MARKET' THEN COALESCE(news.ticker, 'MARKET') ELSE excluded.ticker END,
                 headline = excluded.headline, sentiment = excluded.sentiment, is_material = excluded.is_material,
                 takeaway = excluded.takeaway, url = excluded.url
             WHERE """ + _UNREAD_SQL,

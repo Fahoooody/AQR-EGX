@@ -125,15 +125,19 @@ class _HttpxInteractionsNamespace:
         if FALLBACK_MODEL_NAME not in candidates:
             candidates.append(FALLBACK_MODEL_NAME)
         if time.monotonic() < _primary_down_until[0]:
-            candidates = [FALLBACK_MODEL_NAME]
+            candidates = [FALLBACK_MODEL_NAME, base_payload["model"]]
 
         last_exc: Exception | None = None
         for idx, cand in enumerate(candidates):
             payload = {**base_payload, "model": cand}
-            with httpx.Client(timeout=req_timeout) as http:
-                resp = http.post(INTERACTIONS_URL, json=payload, headers=headers)
+            try:
+                with httpx.Client(timeout=req_timeout) as http:
+                    resp = http.post(INTERACTIONS_URL, json=payload, headers=headers)
+            except httpx.TimeoutException as exc:
+                last_exc = exc
+                continue
             if resp.status_code == 200:
-                if idx:                             # an overloaded model takes up to 45 s to say so: skip it for a while
+                if idx and cand == FALLBACK_MODEL_NAME:     # an overloaded model takes up to 45 s to say so: skip it for a while
                     _primary_down_until[0] = time.monotonic() + 1800
                 data = resp.json()
                 txt = _extract_interaction_text(data)
